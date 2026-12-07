@@ -62,6 +62,13 @@ class Decision(Version):
     decision:Literal['approve','request_rework']
     reason:str=Field(min_length=1,max_length=2000)
 class Reopen(Version):reason:str=Field(min_length=1,max_length=2000)
+class CaseLink(Version):
+    target_case_id:UUID
+    link_type:Literal['nearby_repeat','duplicate_candidate','related']='nearby_repeat'
+    reason:str=Field(min_length=1,max_length=2000)
+class PriorityOverride(Version):
+    priority_band:Literal['inspect_first','routine','lower']|None=None
+    reason:str=Field(min_length=1,max_length=2000)
 class Media(Strict):
     client_media_id:UUID
     mime:Literal['image/jpeg','image/png']

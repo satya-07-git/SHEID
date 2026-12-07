@@ -27,10 +27,10 @@ with psycopg.connect(os.environ['ADMIN_DATABASE_URL']) as c:
             c.execute('GRANT SELECT, UPDATE ON media_assets,jobs TO shield_worker')
             c.execute('GRANT SELECT ON tasks,cases TO shield_worker')
         else:
-            c.execute('GRANT SELECT ON users,memberships,tenants,sites TO shield_app')
+            c.execute('GRANT SELECT ON users,memberships,tenants,sites,sensitive_places TO shield_app')
             c.execute('GRANT SELECT,INSERT,UPDATE ON sessions,login_attempts,devices,cases,tasks,media_assets,jobs TO shield_app')
-            c.execute('GRANT SELECT,INSERT ON reports,results,evidence_links,case_events,audit_events,sync_operations,change_log TO shield_app')
-    tables=['sites','devices','reports','cases','tasks','results','media_assets','evidence_links','case_events','audit_events','sync_operations','jobs','change_log']
+            c.execute('GRANT SELECT,INSERT ON reports,results,evidence_links,case_events,audit_events,sync_operations,change_log,case_links TO shield_app')
+    tables=['sites','devices','reports','cases','tasks','results','media_assets','evidence_links','case_events','audit_events','sync_operations','jobs','change_log','case_links','sensitive_places']
     for table in tables:
         c.execute(sql.SQL('ALTER TABLE {} ENABLE ROW LEVEL SECURITY').format(sql.Identifier(table)))
         c.execute(sql.SQL('ALTER TABLE {} FORCE ROW LEVEL SECURITY').format(sql.Identifier(table)))
@@ -41,6 +41,7 @@ with psycopg.connect(os.environ['ADMIN_DATABASE_URL']) as c:
         c.execute('INSERT INTO tenants VALUES(%s,%s) ON CONFLICT DO NOTHING',(uid(tenant),tenant+' · synthetic demo'))
     for site,tenant in [('Demo corridor A','sammarth'),('Demo corridor B','sammarth'),('Other organization','other')]:
         c.execute('INSERT INTO sites(id,tenant_id,name) VALUES(%s,%s,%s) ON CONFLICT DO NOTHING',(uid(site),uid(tenant),site+' (fictional)'))
+    c.execute("INSERT INTO sensitive_places(id,tenant_id,site_id,name,place_type,location,verified,source_note) VALUES(%s,%s,%s,%s,%s,ST_SetSRID(ST_MakePoint(85.3900,22.0250),4326)::geography,true,%s) ON CONFLICT DO NOTHING",(uid('Synthetic Demo School A'),uid('sammarth'),uid('Demo corridor A'),'Synthetic Demo School (illustrative)','school','Synthetic demo fixture; not field-verified.'))
     accounts=[]
     for name,role,site,tenant in [('reporter','reporter','Demo corridor A','sammarth'),('reporter2','reporter','Demo corridor A','sammarth'),('inspector','inspector','Demo corridor A','sammarth'),('contractor','contractor','Demo corridor A','sammarth'),('reviewer','reviewer','Demo corridor A','sammarth'),('reviewer2','reviewer','Demo corridor A','sammarth'),('wrongsite','inspector','Demo corridor B','sammarth'),('admin','tenant_admin','Demo corridor A','sammarth'),('unconfigured',None,'Demo corridor A','sammarth'),('outsider','reviewer','Other organization','other')]:
         c.execute('INSERT INTO users(id,tenant_id,identifier,display_name,password_hash) VALUES(%s,%s,%s,%s,%s) ON CONFLICT(identifier) DO NOTHING',(uid(name),uid(tenant),name+'@shield.demo',name.title()+' · demo',ph.hash(password)))

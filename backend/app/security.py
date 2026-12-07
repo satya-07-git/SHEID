@@ -58,7 +58,7 @@ def lock_case(c,id,version):
 
 def advance(c,case,status,**values):
     case.update(status=status,version=case['version']+1,**values)
-    c.execute('UPDATE cases SET status=%s,version=%s,visual_relevance=%s,disposition=%s,proof_actor_id=%s,closure_outcome=%s WHERE id=%s',(case['status'],case['version'],case.get('visual_relevance'),case.get('disposition'),case.get('proof_actor_id'),case.get('closure_outcome'),case['id']))
+    c.execute('UPDATE cases SET status=%s,version=%s,visual_relevance=%s,disposition=%s,proof_actor_id=%s,closure_outcome=%s,priority_override_band=%s,priority_override_reason=%s,priority_override_actor_id=%s,priority_override_at=%s WHERE id=%s',(case['status'],case['version'],case.get('visual_relevance'),case.get('disposition'),case.get('proof_actor_id'),case.get('closure_outcome'),case.get('priority_override_band'),case.get('priority_override_reason'),case.get('priority_override_actor_id'),case.get('priority_override_at'),case['id']))
 def command(c,u,request,body,perform):
     key=request.headers.get('idempotency-key','')
     try:uuid.UUID(key)

@@ -17,3 +17,18 @@ export async function api<T=any>(path:string,options:RequestInit={},key?:string)
 }
 export const post=(path:string,body:unknown,key:string=crypto.randomUUID())=>api(path,{method:'POST',body:JSON.stringify(body)},key);
 export async function getSession():Promise<User>{const r=await api('/session');setCsrf(r.data.csrf_token);return r.data}
+export async function downloadCsv(path:string,filename:string){
+ const url=path.startsWith('/api/')?path:'/api/v1'+path;
+ let res:Response;
+ try{res=await fetch(url,{credentials:'same-origin'})}catch{throw new ApiError(0,'No server connection. Could not export CSV.')}
+ if(!res.ok){
+  const data=await res.json().catch(()=>({detail:'Could not export CSV.'}));
+  throw new ApiError(res.status,data.detail||'Could not export CSV.');
+ }
+ const blob=await res.blob();
+ const objectUrl=URL.createObjectURL(blob);
+ const link=document.createElement('a');
+ link.href=objectUrl;link.download=filename;
+ document.body.appendChild(link);link.click();link.remove();
+ setTimeout(()=>URL.revokeObjectURL(objectUrl),1000);
+}

@@ -1,6 +1,7 @@
 import hashlib,os,secrets,uuid,time,json
 from datetime import datetime,timezone,timedelta,date
 from pathlib import Path
+from typing import Literal
 from fastapi import FastAPI,Request,Response,Depends,HTTPException
 from fastapi.responses import JSONResponse,FileResponse
 from fastapi.exceptions import RequestValidationError
@@ -9,8 +10,9 @@ from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError,InvalidHashError
 from psycopg.types.json import Jsonb
 from .db import transaction,one,rows,ROOT
-from .models import Login,Report,Review,Assign,Mitigation,Inspection,Action,Closure,Decision,Reopen,Media
+from .models import Login,Report,Review,Assign,Mitigation,Inspection,Action,Closure,Decision,Reopen,CaseLink,PriorityOverride,Media
 from .security import actor,fail,ident,safe,digest,roles,operational,require,resource,can_case,can_report,event,lock_case,advance,command,signed_url,verify_url,LOCAL,ORIGINS
+from .triage import BOUNDARY_NOTICE,RELATED_NOTICE,AI_NOTICE,BAND_ORDER,compute_case_priority,get_related_candidates,get_case_links,build_cases_csv
 app=FastAPI(title='SHIELD M0 · synthetic demonstration',version='0.1.0')
 MEDIA=Path(os.environ.get('MEDIA_ROOT',ROOT/'.runtime/media'));MEDIA.mkdir(parents=True,exist_ok=True)
 ph=PasswordHasher();dummy=ph.hash(secrets.token_hex(16))
@@ -69,7 +71,7 @@ def logout(request:Request,response:Response,u=Depends(actor)):
 @app.get('/api/v1/bootstrap')
 def bootstrap(site_id:uuid.UUID,request:Request,u=Depends(actor)):
     require(u,site_id,{'reporter','inspector','contractor','reviewer'})
-    return envelope({'schema_version':1,'privacy_notice_version':'demo-1','site_id':site_id,'expires_at':datetime.now(timezone.utc)+timedelta(hours=24),'categories':['dust_event','road_condition','other'],'action_types':['road_cleaning_recorded','suppression_activity_recorded','monitoring_requested','referral_recorded'],'optional_flags':{'priority_rules':False,'related_observations':False,'observation_map':False,'visual_cue_ai':False,'public_landing':False}},request)
+    return envelope({'schema_version':1,'privacy_notice_version':'demo-1','site_id':site_id,'expires_at':datetime.now(timezone.utc)+timedelta(hours=24),'categories':['dust_event','road_condition','other'],'action_types':['road_cleaning_recorded','suppression_activity_recorded','monitoring_requested','referral_recorded'],'optional_flags':{'priority_rules':os.environ.get('SHIELD_FLAG_PRIORITY_RULES','1')=='1','related_observations':os.environ.get('SHIELD_FLAG_RELATED_OBSERVATIONS','1')=='1','observation_map':os.environ.get('SHIELD_FLAG_OBSERVATION_MAP','0')=='1','visual_cue_ai':os.environ.get('SHIELD_FLAG_VISUAL_CUE_AI','0')=='1','public_landing':os.environ.get('SHIELD_FLAG_PUBLIC_LANDING','0')=='1'}},request)
 @app.post('/api/v1/devices',status_code=201)
 def device(request:Request,u=Depends(actor)):
     with transaction(u['tenant_id']) as c:
@@ -80,8 +82,9 @@ def report_view(c,u,r):
     case=one(c,'SELECT * FROM cases WHERE primary_report_id=%s',(r['id'],))
     if r['location'] is not None:
         point=one(c,'SELECT ST_X(location::geometry) AS longitude,ST_Y(location::geometry) AS latitude FROM reports WHERE id=%s',(r['id'],));r={**r,'location':point}
-    media=rows(c,'SELECT id,purpose,state,rejection_reason FROM media_assets WHERE report_id=%s ORDER BY created_at',(r['id'],))
-    return {**{k:v for k,v in r.items() if k not in ['payload_hash','tenant_id','reporter_id']},'case_id':case['id'],'case_status':case['status'],'disposition':case['disposition'],'media':media,'ai_status':'disabled'}
+    media=rows(c,'SELECT id,purpose,state,rejection_reason,mime,size_bytes,created_at,(object_key IS NOT NULL) AS has_original FROM media_assets WHERE report_id=%s ORDER BY created_at',(r['id'],))
+    latest=one(c,'SELECT occurred_at FROM case_events WHERE case_id=%s ORDER BY version DESC LIMIT 1',(case['id'],))
+    return {**{k:v for k,v in r.items() if k not in ['payload_hash','tenant_id','reporter_id']},'case_id':case['id'],'case_status':case['status'],'disposition':case['disposition'],'closure_outcome':case['closure_outcome'],'status_updated_at':latest['occurred_at'] if latest else r['received_at'],'media':media,'ai_status':'disabled','ai_notice':AI_NOTICE}
 @app.post('/api/v1/reports',status_code=201)
 def create(body:Report,request:Request,u=Depends(actor)):
     require(u,body.site_id,{'reporter','inspector','reviewer'})
@@ -120,31 +123,97 @@ def report_get(report_id:uuid.UUID,request:Request,u=Depends(actor)):
     return envelope(result,request)
 
 @app.get('/api/v1/cases')
-def cases(request:Request,site_id:uuid.UUID,status:str|None=None,received_from:date|None=None,received_to:date|None=None,cursor:uuid.UUID|None=None,u=Depends(actor)):
+def cases(request:Request,site_id:uuid.UUID,status:str|None=None,received_from:date|None=None,received_to:date|None=None,sort:Literal['queue','priority']='queue',cursor:uuid.UUID|None=None,u=Depends(actor)):
     require(u,site_id,{'reviewer'})
+    as_of=datetime.now(timezone.utc)
     with transaction(u['tenant_id']) as c:
-        anchor=None
-        if cursor:
-            anchor=one(c,"SELECT CASE WHEN c.status IN ('received','under_review') THEN 0 ELSE 1 END AS band,r.received_at,c.id FROM cases c JOIN reports r ON r.id=c.primary_report_id WHERE c.id=%s AND c.site_id=%s",(cursor,site_id))
-            if not anchor:fail(400,'Queue cursor is outside this site. Refresh its first page.')
         where="c.site_id=%s AND (%s::text IS NULL OR c.status=%s) AND (%s::date IS NULL OR r.received_at::date>=%s) AND (%s::date IS NULL OR r.received_at::date<=%s)"
         args=[site_id,status,status,received_from,received_from,received_to,received_to]
-        if anchor:
-            where+=" AND (CASE WHEN c.status IN ('received','under_review') THEN 0 ELSE 1 END,r.received_at,c.id)>(%s,%s,%s)"
-            args.extend([anchor['band'],anchor['received_at'],anchor['id']])
-        rs=rows(c,"SELECT c.id,c.status,c.version,r.landmark_text,r.category,r.observed_at,r.received_at FROM cases c JOIN reports r ON r.id=c.primary_report_id WHERE "+where+" ORDER BY CASE WHEN c.status IN ('received','under_review') THEN 0 ELSE 1 END,r.received_at,c.id LIMIT 21",args)
+        select_cols="c.id,c.tenant_id,c.site_id,c.status,c.version,c.visual_relevance,c.priority_override_band,c.priority_override_reason,c.priority_override_actor_id,c.priority_override_at,r.id AS rep_id,r.landmark_text,r.category,r.observed_at,r.received_at,r.location,r.location_source,r.accuracy_m,r.reporter_id"
+        if sort=='queue':
+            anchor=None
+            if cursor:
+                anchor=one(c,"SELECT CASE WHEN c.status IN ('received','under_review') THEN 0 ELSE 1 END AS band,r.received_at,c.id FROM cases c JOIN reports r ON r.id=c.primary_report_id WHERE c.id=%s AND c.site_id=%s",(cursor,site_id))
+                if not anchor:fail(400,'Queue cursor is outside this site. Refresh its first page.')
+            if anchor:
+                where+=" AND (CASE WHEN c.status IN ('received','under_review') THEN 0 ELSE 1 END,r.received_at,c.id)>(%s,%s,%s)"
+                args.extend([anchor['band'],anchor['received_at'],anchor['id']])
+            rs=rows(c,"SELECT "+select_cols+" FROM cases c JOIN reports r ON r.id=c.primary_report_id WHERE "+where+" ORDER BY CASE WHEN c.status IN ('received','under_review') THEN 0 ELSE 1 END,r.received_at,c.id LIMIT 21",args)
+            has_more=len(rs)>20
+            page=rs[:20]
+        else:
+            if cursor and not one(c,'SELECT 1 FROM cases WHERE id=%s AND site_id=%s',(cursor,site_id)):
+                fail(400,'Queue cursor is outside this site. Refresh its first page.')
+            all_rows=rows(c,"SELECT "+select_cols+" FROM cases c JOIN reports r ON r.id=c.primary_report_id WHERE "+where+" ORDER BY r.received_at,c.id LIMIT 200",args)
+            enriched=[]
+            for x in all_rows:
+                tlist=rows(c,'SELECT t.id,t.assignee_id,t.kind,t.status,t.due_at,u.display_name AS assignee_name FROM tasks t JOIN users u ON u.id=t.assignee_id WHERE t.case_id=%s ORDER BY t.created_at',(x['id'],))
+                overdue=any(t['status'] not in ('accepted',) and t['due_at']<as_of for t in tlist)
+                prio=compute_case_priority(c,x,{'id':x['rep_id'],'location':x['location'],'observed_at':x['observed_at'],'received_at':x['received_at'],'reporter_id':x['reporter_id']},as_of=as_of)
+                x['_tasks']=tlist;x['_overdue']=overdue;x['_prio']=prio
+                enriched.append(x)
+            enriched.sort(key=lambda x:(0 if x['status'] not in ('closed','unsupported') else 1,BAND_ORDER.get(x['_prio']['band'],9),0 if x['_overdue'] else 1,-x['_prio']['score_max'],x['received_at'],str(x['id'])))
+            start=0
+            if cursor:
+                idx=next((i for i,row in enumerate(enriched) if str(row['id'])==str(cursor)),None)
+                if idx is None:fail(400,'Queue cursor is outside this site. Refresh its first page.')
+                start=idx+1
+            page=enriched[start:start+20]
+            has_more=len(enriched)>start+20
         result=[]
-        for x in rs[:20]:
-            x['media']=rows(c,'SELECT m.id,m.state,m.purpose FROM media_assets m JOIN cases ca ON ca.primary_report_id=m.report_id WHERE ca.id=%s',(x['id'],))
-            x['tasks']=rows(c,'SELECT t.id,t.assignee_id,t.kind,t.status,t.due_at,u.display_name AS assignee_name FROM tasks t JOIN users u ON u.id=t.assignee_id WHERE t.case_id=%s ORDER BY t.created_at',(x['id'],));result.append(x)
-    return {**envelope(result,request),'next_cursor':str(rs[19]['id']) if len(rs)>20 else None, 'refresh_policy':'Bounded keyset pages; refresh when states change'}
+        for x in page:
+            media_rows=rows(c,'SELECT m.id,m.state,m.purpose FROM media_assets m JOIN cases ca ON ca.primary_report_id=m.report_id WHERE ca.id=%s',(x['id'],))
+            tlist=x.pop('_tasks',None)
+            if tlist is None:
+                tlist=rows(c,'SELECT t.id,t.assignee_id,t.kind,t.status,t.due_at,u.display_name AS assignee_name FROM tasks t JOIN users u ON u.id=t.assignee_id WHERE t.case_id=%s ORDER BY t.created_at',(x['id'],))
+            overdue=x.pop('_overdue',any(t['status'] not in ('accepted',) and t['due_at']<as_of for t in tlist))
+            prio=x.pop('_prio',None) or compute_case_priority(c,x,{'id':x['rep_id'],'location':x['location'],'observed_at':x['observed_at'],'received_at':x['received_at'],'reporter_id':x['reporter_id']},as_of=as_of)
+            item={k:v for k,v in x.items() if k not in ('tenant_id','site_id','rep_id','location','reporter_id','priority_override_actor_id')}
+            item['media']=media_rows;item['tasks']=tlist;item['priority']=prio;item['has_overdue_task']=overdue
+            result.append(item)
+    return {**envelope(result,request),'next_cursor':str(result[-1]['id']) if has_more and result else None,'refresh_policy':'Bounded keyset pages; refresh when states change'}
+@app.get('/api/v1/cases/export')
+def cases_export(request:Request,site_id:uuid.UUID,case_id:uuid.UUID|None=None,status:str|None=None,received_from:date|None=None,received_to:date|None=None,u=Depends(actor)):
+    require(u,site_id,{'reviewer'})
+    with transaction(u['tenant_id']) as c:
+        if case_id is not None:
+            cx=resource(c,'cases',case_id)
+            if str(cx['site_id'])!=str(site_id):fail(404,'This record is not available in your scope.')
+        s=one(c,'SELECT name FROM sites WHERE id=%s AND active',(site_id,))
+        if not s:fail(404,'This record is not available in your scope.')
+        csv_body=build_cases_csv(c,site_id,s['name'],case_id=case_id,status=status,received_from=received_from,received_to=received_to)
+        c.execute('INSERT INTO audit_events(id,tenant_id,actor_id,action,resource_id,request_id) VALUES(%s,%s,%s,%s,%s,%s)',(ident(),u['tenant_id'],u['id'],'cases_export',case_id or site_id,request.state.request_id))
+    return Response(content=csv_body,media_type='text/csv; charset=utf-8',headers={'Content-Disposition':f'attachment; filename="shield-cases-{site_id}.csv"'})
+def _case_detail_payload(c,u,case_id):
+    x=resource(c,'cases',case_id);require(u,x['site_id'],{'reviewer'});r=resource(c,'reports',x['primary_report_id'])
+    s=one(c,'SELECT name FROM sites WHERE id=%s',(x['site_id'],))
+    x['site_name']=s['name'] if s else ''
+    x['report']=report_view(c,u,r);x['events']=rows(c,'SELECT event_type,payload,version,occurred_at FROM case_events WHERE case_id=%s ORDER BY version',(case_id,))
+    x['tasks']=rows(c,'SELECT t.*,u.display_name AS assignee_name FROM tasks t JOIN users u ON u.id=t.assignee_id WHERE t.case_id=%s ORDER BY t.created_at',(case_id,));x['results']=rows(c,'SELECT id,kind,payload,actor_id,task_id,created_at FROM results WHERE case_id=%s ORDER BY created_at',(case_id,))
+    x['assignees']=rows(c,"SELECT u.id,u.display_name,m.role FROM users u JOIN memberships m ON m.user_id=u.id WHERE m.site_id=%s AND m.active AND u.active AND m.role IN ('inspector','contractor')",(x['site_id'],))
+    x['priority']=compute_case_priority(c,x,r)
+    x['related_candidates']=get_related_candidates(c,x,r)
+    x['links']=get_case_links(c,x)
+    x['related_notice']=RELATED_NOTICE
+    x['boundary_notice']=BOUNDARY_NOTICE
+    x['provenance']={'mode':'synthetic-demo','reporter_identity_included':False,'ai_status':'disabled','viewed_at':datetime.now(timezone.utc)}
+    return x
 @app.get('/api/v1/cases/{case_id}')
 def case_get(case_id:uuid.UUID,request:Request,u=Depends(actor)):
     with transaction(u['tenant_id']) as c:
+        x=_case_detail_payload(c,u,case_id)
+    return envelope(x,request)
+@app.get('/api/v1/cases/{case_id}/related')
+def case_related(case_id:uuid.UUID,request:Request,u=Depends(actor)):
+    with transaction(u['tenant_id']) as c:
         x=resource(c,'cases',case_id);require(u,x['site_id'],{'reviewer'});r=resource(c,'reports',x['primary_report_id'])
-        x['report']=report_view(c,u,r);x['events']=rows(c,'SELECT event_type,payload,version,occurred_at FROM case_events WHERE case_id=%s ORDER BY version',(case_id,))
-        x['tasks']=rows(c,'SELECT t.*,u.display_name AS assignee_name FROM tasks t JOIN users u ON u.id=t.assignee_id WHERE t.case_id=%s ORDER BY t.created_at',(case_id,));x['results']=rows(c,'SELECT id,kind,payload,actor_id,task_id FROM results WHERE case_id=%s ORDER BY created_at',(case_id,))
-        x['assignees']=rows(c,"SELECT u.id,u.display_name,m.role FROM users u JOIN memberships m ON m.user_id=u.id WHERE m.site_id=%s AND m.active AND u.active AND m.role IN ('inspector','contractor')",(x['site_id'],))
+        out={'case_id':x['id'],'related_candidates':get_related_candidates(c,x,r),'links':get_case_links(c,x),'related_notice':RELATED_NOTICE}
+    return envelope(out,request)
+@app.get('/api/v1/cases/{case_id}/summary')
+def case_summary(case_id:uuid.UUID,request:Request,u=Depends(actor)):
+    with transaction(u['tenant_id']) as c:
+        x=_case_detail_payload(c,u,case_id)
+        c.execute('INSERT INTO audit_events(id,tenant_id,actor_id,action,resource_id,request_id) VALUES(%s,%s,%s,%s,%s,%s)',(ident(),u['tenant_id'],u['id'],'case_summary_view',case_id,request.state.request_id))
     return envelope(x,request)
 
 def case_command(id,body,request,u,run):
@@ -159,7 +228,7 @@ def case_result(case):return {'case_id':case['id'],'case_version':case['version'
 @app.post('/api/v1/cases/{case_id}/review')
 def review(case_id:uuid.UUID,body:Review,request:Request,u=Depends(actor)):
     def run(c,x):
-        if x['status'] not in ['received','under_review']:fail(409,'Case is not awaiting review.')
+        if x['status'] not in ['received','under_review','inspected']:fail(409,'Case is not awaiting review.')
         advance(c,x,'unsupported' if body.decision=='unsupported' else 'under_review',visual_relevance=body.visual_relevance,disposition=body.note if body.decision=='unsupported' else None)
         event(c,u,x,'review_recorded',body.model_dump());return case_result(x)
     return case_command(case_id,body,request,u,run)
@@ -173,8 +242,39 @@ def new_task(c,u,x,body,kind):
 @app.post('/api/v1/cases/{case_id}/assign')
 def assign(case_id:uuid.UUID,body:Assign,request:Request,u=Depends(actor)):
     def run(c,x):
-        if x['status']!='under_review':fail(409,'Review this case before assigning an inspection.')
+        if x['status'] not in ['under_review','inspected']:fail(409,'Review this case before assigning an inspection.')
         return new_task(c,u,x,body,'inspection')
+    return case_command(case_id,body,request,u,run)
+@app.post('/api/v1/cases/{case_id}/links',status_code=201)
+def link_case(case_id:uuid.UUID,body:CaseLink,request:Request,u=Depends(actor)):
+    def run(c,x):
+        if str(body.target_case_id)==str(case_id):fail(422,'Cannot link a case to itself.')
+        target=resource(c,'cases',body.target_case_id)
+        if str(target['site_id'])!=str(x['site_id']):fail(404,'This record is not available in your scope.')
+        pair_key=str(u['tenant_id'])+':'+':'.join(sorted([str(case_id),str(body.target_case_id)]))
+        c.execute('SELECT pg_advisory_xact_lock(hashtextextended(%s,0))',(pair_key,))
+        existing=one(c,'SELECT id FROM case_links WHERE tenant_id=%s AND ((source_case_id=%s AND target_case_id=%s) OR (source_case_id=%s AND target_case_id=%s))',(u['tenant_id'],case_id,body.target_case_id,body.target_case_id,case_id))
+        if existing:fail(409,'These cases are already linked.')
+        r1=resource(c,'reports',x['primary_report_id']);r2=resource(c,'reports',target['primary_report_id'])
+        dist=None
+        if r1['location'] is not None and r2['location'] is not None:
+            dist_row=one(c,'SELECT round(ST_Distance(%s::geography,%s::geography)::numeric,1)::float AS d',(r1['location'],r2['location']))
+            dist=dist_row['d'] if dist_row else None
+        byte_match=bool(one(c,"SELECT 1 FROM media_assets m1 JOIN media_assets m2 ON m1.sha256=m2.sha256 WHERE m1.report_id=%s AND m2.report_id=%s AND m1.sha256 IS NOT NULL AND m1.state<>'rejected' AND m2.state<>'rejected' LIMIT 1",(r1['id'],r2['id'])))
+        lid=ident()
+        c.execute('INSERT INTO case_links(id,tenant_id,site_id,source_case_id,target_case_id,link_type,reason,distance_m,byte_match,actor_id) VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)',(lid,u['tenant_id'],x['site_id'],case_id,body.target_case_id,body.link_type,body.reason,dist,byte_match,u['id']))
+        advance(c,x,x['status'])
+        event(c,u,x,'case_linked',{'link_id':lid,'target_case_id':body.target_case_id,'link_type':body.link_type,'reason':body.reason,'distance_m':dist,'byte_match':byte_match})
+        return {**case_result(x),'link_id':lid,'target_case_id':str(body.target_case_id),'link_type':body.link_type}
+    return case_command(case_id,body,request,u,run)
+@app.post('/api/v1/cases/{case_id}/priority-override')
+def priority_override(case_id:uuid.UUID,body:PriorityOverride,request:Request,u=Depends(actor)):
+    def run(c,x):
+        override_at=datetime.now(timezone.utc) if body.priority_band is not None else None
+        actor_id=u['id'] if body.priority_band is not None else None
+        advance(c,x,x['status'],priority_override_band=body.priority_band,priority_override_reason=body.reason,priority_override_actor_id=actor_id,priority_override_at=override_at)
+        event(c,u,x,'priority_overridden',body.model_dump())
+        return {**case_result(x),'priority_override_band':body.priority_band}
     return case_command(case_id,body,request,u,run)
 @app.post('/api/v1/cases/{case_id}/mitigation-tasks')
 def mitigation(case_id:uuid.UUID,body:Mitigation,request:Request,u=Depends(actor)):
@@ -331,22 +431,34 @@ def complete(media_id:uuid.UUID,request:Request,u=Depends(actor)):
         out=command(c,u,request,{},perform)
     return envelope(out,request)
 @app.get('/api/v1/media/{media_id}/download')
-def download(media_id:uuid.UUID,request:Request,u=Depends(actor)):
+def download(media_id:uuid.UUID,request:Request,variant:Literal['derivative','original']='derivative',u=Depends(actor)):
     with transaction(u['tenant_id']) as c:
         m=resource(c,'media_assets',media_id);r=resource(c,'reports',m['report_id']);can_report(c,u,r)
         if m['purpose']!='source' and r['reporter_id']==u['id'] and 'reviewer' not in roles(u,r['site_id']):fail(403,'Task proof is restricted to authorized staff.')
         if m['state']!='ready':fail(409,'This photo is not ready. The report remains available.')
+        kind='download'
+        if variant=='original':
+            if 'reviewer' not in roles(u,r['site_id']):fail(403,'Original upload access is restricted to authorized reviewers.')
+            if not m['object_key']:fail(409,'Original photo bytes are unavailable.')
+            kind='download_original'
         c.execute('INSERT INTO audit_events(id,tenant_id,actor_id,action,resource_id,request_id) VALUES(%s,%s,%s,%s,%s,%s)',(ident(),u['tenant_id'],u['id'],'media_view',media_id,request.state.request_id))
-        out={'url':signed_url(m,u,'download'),'expires_in':300}
+        out={'url':signed_url(m,u,kind),'expires_in':300,'variant':variant}
     return envelope(out,request)
 @app.get('/api/v1/media/{media_id}/bytes')
 def media_bytes(media_id:uuid.UUID,request:Request,u=Depends(actor)):
+    kind=request.query_params.get('kind','download')
+    if kind not in ('download','download_original'):fail(403,'The private file link has expired or is invalid.')
     with transaction(u['tenant_id']) as c:
-        m=resource(c,'media_assets',media_id);r=resource(c,'reports',m['report_id']);can_report(c,u,r);verify_url(request,m,u,'download')
+        m=resource(c,'media_assets',media_id);r=resource(c,'reports',m['report_id']);can_report(c,u,r);verify_url(request,m,u,kind)
         if m['purpose']!='source' and r['reporter_id']==u['id'] and 'reviewer' not in roles(u,r['site_id']):fail(403,'Proof restricted to authorized staff.')
         if m['state']!='ready':fail(409,'Photo not ready.')
-        file=MEDIA/m['derivative_key']
-    return FileResponse(file,media_type='image/jpeg',headers={'Cache-Control':'private, no-store'})
+        if kind=='download_original':
+            if 'reviewer' not in roles(u,r['site_id']):fail(403,'Original upload access is restricted to authorized reviewers.')
+            if not m['object_key']:fail(404,'Original photo bytes are unavailable.')
+            file=MEDIA/m['object_key'];mime=m['mime']
+        else:
+            file=MEDIA/m['derivative_key'];mime='image/jpeg'
+    return FileResponse(file,media_type=mime,headers={'Cache-Control':'private, no-store'})
 
 # The SPA shell is public, but operational data is always obtained through the scoped API.
 DIST=ROOT/'frontend/dist'

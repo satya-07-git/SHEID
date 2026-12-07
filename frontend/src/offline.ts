@@ -75,8 +75,12 @@ export async function queueResult(u:User,task:any,payload:any,files:LocalFile[],
  });return id;
 }
 let syncing=false;
+let currentSync:Promise<void>|null=null;
+let queuedManualOwner:string|null=null;
 export const syncEvents=new EventTarget();
-const emit=()=>syncEvents.dispatchEvent(new Event('change'));
+const syncChannel=typeof BroadcastChannel!=='undefined'?new BroadcastChannel('shield-sync-events'):null;
+if(syncChannel)syncChannel.onmessage=()=>syncEvents.dispatchEvent(new Event('change'));
+const emit=()=>{syncEvents.dispatchEvent(new Event('change'));syncChannel?.postMessage('change')};
 async function pauseForSignIn(owner:string,message:string){
  await db.transaction('rw',db.outbox,db.meta,async()=>{
   await putMeta('sync-pause:'+owner,message);
@@ -136,7 +140,7 @@ async function sendQueued(owner:string,manual:boolean){
     }
     if(op.closure)await post('/cases/'+op.result.case_id+'/closure-requests',{...op.closure,expected_version:op.result.case_version,evidence_media_ids:op.files.filter(f=>f.state==='ready').map(f=>f.media_id)},op.closure_id);
    }
-   await db.transaction('rw',db.outbox,db.meta,async()=>{await db.outbox.delete(op.id);await putMeta('last-sync:'+owner,new Date().toISOString())});
+   await db.transaction('rw',db.outbox,db.meta,async()=>{await db.outbox.delete(op.id);await putMeta('last-sync:'+owner,new Date().toISOString())});emit();
   }catch(err){
    const e=err as ApiError;
    if(e.status===401){await pauseForSignIn(owner,e.message);throw e}
@@ -148,12 +152,30 @@ async function sendQueued(owner:string,manual:boolean){
  await refreshOwn(u);
 }
 export async function syncAll(owner:string,manual=true){
- if(syncing)return;syncing=true;emit();
- try{
-  // Web Locks serialize same-origin tabs; server idempotency remains authoritative after crashes.
-  if(navigator.locks)await navigator.locks.request('shield-sync:'+owner,{ifAvailable:true},lock=>lock?sendQueued(owner,manual):undefined);
-  else await sendQueued(owner,manual);
- }finally{syncing=false;emit()}
+ if(syncing){
+  if(manual){queuedManualOwner=owner;await currentSync?.catch(()=>{})}
+  return;
+ }
+ const run=async(targetOwner:string,isManual:boolean)=>{
+  syncing=true;emit();
+  try{
+   // Web Locks serialize same-origin tabs; server idempotency remains authoritative after crashes.
+   if(navigator.locks)await navigator.locks.request('shield-sync:'+targetOwner,{ifAvailable:!isManual},lock=>lock?sendQueued(targetOwner,isManual):undefined);
+   else await sendQueued(targetOwner,isManual);
+  }finally{syncing=false;emit()}
+ };
+ let err:unknown=null;
+ const p=run(owner,manual).catch(e=>{err=e});
+ currentSync=p;
+ await p;
+ while(queuedManualOwner){
+  const nextOwner=queuedManualOwner;queuedManualOwner=null;err=null;
+  const p2=run(nextOwner,true).catch(e=>{err=e});
+  currentSync=p2;
+  await p2;
+ }
+ currentSync=null;
+ if(err)throw err;
 }
 export async function refreshOwn(u:User){
  let cursor:string|null=null;
