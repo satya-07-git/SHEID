@@ -96,6 +96,20 @@ def test_priority_queue_rejects_cursor_drift_after_as_of(owner):
         review_detail=reviewer2.get('/api/v1/cases/'+review_target).json()['data']
         post(reviewer2,f'/cases/{review_target}/review',{'expected_version':review_detail['version'],'decision':'accept_for_inspection','visual_relevance':'relevant','note':'Reviewed after as_of'})
         assert reviewer.get(queue_url,params={'cursor':refreshed2['next_cursor'],'as_of':refreshed2['as_of']}).status_code==409
+
+        # A late-committing report (transaction started before as_of, committed after page 1)
+        # that sorts before cursor must return 409 rather than being silently skipped on page 2.
+        refreshed3=reviewer.get(queue_url).json()
+        late_rid,late_cid,late_eid=uuid.uuid4(),uuid.uuid4(),uuid.uuid4()
+        late_ts=base_time-timedelta(seconds=30)
+        with admin() as c:
+            c.execute(
+                "INSERT INTO reports(id,tenant_id,site_id,reporter_id,client_report_id,payload_hash,category,landmark_text,location_source,observed_at,received_at,schema_version,privacy_notice_version) VALUES(%s,%s,%s,%s,%s,'late','dust_event','SYNTHETIC late commit','landmark',%s,%s,1,'demo-1')",
+                (late_rid,TENANT,SITE,USER['reporter']['id'],uuid.uuid4(),late_ts,late_ts),
+            )
+            c.execute('INSERT INTO cases(id,tenant_id,site_id,primary_report_id) VALUES(%s,%s,%s,%s)',(late_cid,TENANT,SITE,late_rid))
+            c.execute("INSERT INTO case_events(id,tenant_id,case_id,actor_id,event_type,payload,version,occurred_at) VALUES(%s,%s,%s,%s,'report_received','{}'::jsonb,1,%s)",(late_eid,TENANT,late_cid,USER['reporter']['id'],late_ts))
+        assert reviewer.get(queue_url,params={'cursor':refreshed3['next_cursor'],'as_of':refreshed3['as_of']}).status_code==409
     finally:
         restore=post(manager,route+'/proposals',{'expected_version':published['version'],'configuration':DEFAULT,'reason':'Restore defaults after priority queue test'})
         post(manager,route+'/'+str(restore['version'])+'/publish',{'expected_version':published['version'],'reason':'Restore defaults approved'})

@@ -211,6 +211,6 @@ def priority_queue(site_id:uuid.UUID,status:str|None=None,received_from:date|Non
         data.sort(key=lambda x:(ranks[x['priority']['override_band'] or x['priority']['band']],0 if any(t['due_at']<as_of and t['status'] not in ('accepted','submitted') for t in x['tasks']) else 1,x['received_at'],str(x['id'])))
         if cursor:
             index=next((i for i,x in enumerate(data) if x['id']==cursor),None)
-            if index is None:fail(409,'Priority queue changed. Refresh its first page.')
+            if index is None or (index+1)%20!=0:fail(409,'Priority queue changed. Refresh its first page.')
             data=data[index+1:]
     return {'data':safe(data[:20]),'next_cursor':str(data[19]['id']) if len(data)>20 else None,'as_of':as_of.isoformat(),'refresh_policy':'Explicit refresh after case changes; as-of time frozen for up to five minutes.'}
