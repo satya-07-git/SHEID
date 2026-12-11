@@ -564,7 +564,9 @@ def test_enrolled_authenticator_requires_verified_aal2_for_writes(isolated_ident
     session=client.get('/api/v1/session');assert session.status_code==200
     client.headers.update({'Origin':'http://testserver','X-CSRF-Token':session.json()['data']['csrf_token'],'Idempotency-Key':str(uuid.uuid4())})
     body={'client_report_id':str(uuid.uuid4()),'site_id':str(f['site']),'observed_at':'2026-12-05T00:00:00Z','landmark_text':'Synthetic MFA verified write'}
+    assert client.get('/api/v1/reports').status_code==403
     assert client.post('/api/v1/reports',json=body).status_code==403
     client.headers['Authorization']='Bearer '+token(f['auth'],f['session'],aal='aal2')
+    assert client.get('/api/v1/reports').status_code==200
     assert client.post('/api/v1/reports',json=body).status_code==201
     
