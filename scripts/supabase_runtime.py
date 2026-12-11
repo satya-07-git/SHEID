@@ -3,13 +3,16 @@
 Run after hosted migrations, using a PRIVATE admin DSN in the environment.
 Never prints credentials. Does not start services or change the current local demo.
 """
-import fcntl,os,secrets,shlex,tempfile
+import fcntl,os,secrets,shlex,sys,tempfile
 from pathlib import Path
 from urllib.parse import parse_qs,urlsplit,urlunsplit,quote,unquote
 import psycopg
 from psycopg import sql
 
 R=Path(__file__).resolve().parents[1]
+if str(R) not in sys.path:
+    sys.path.insert(0,str(R))
+from scripts.pg_scram import scram_sha256_verifier
 def write_env(path,values):
     path.parent.mkdir(mode=0o700,parents=True,exist_ok=True)
     # Exclusive creation prevents accidental rotation over a configured installation.
@@ -101,7 +104,7 @@ def configure():
                 if not flags or any(flags):raise ValueError('Missing or over-privileged runtime role.')
             provisioned=True
             for role,password in passwords.items():
-                connection.execute(sql.SQL('ALTER ROLE {} LOGIN PASSWORD {}').format(sql.Identifier(role),sql.Literal(password)))
+                connection.execute(sql.SQL('ALTER ROLE {} LOGIN PASSWORD {}').format(sql.Identifier(role),sql.Literal(scram_sha256_verifier(password))))
         common={'AUTH_MODE':'supabase','SUPABASE_URL':url,'SUPABASE_PUBLISHABLE_KEY':publishable,
                 'SUPABASE_SECRET_KEY':secret,'SUPABASE_STORAGE_BUCKET':bucket,'MEDIA_BACKEND':'supabase','SHIELD_DB_SCHEMA':'shield'}
         allowed_origins=os.environ.get('SHIELD_ALLOWED_ORIGINS','http://127.0.0.1:4180,http://localhost:4180')
