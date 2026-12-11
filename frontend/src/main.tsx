@@ -964,6 +964,15 @@ function Capture({user, onSaved}: {user: User; onSaved: () => void}) {
 
   useEffect(() => {
     let cancelled = false;
+    const bootstrapController = new AbortController();
+    const fetchBootstrap = async (siteId: string) => {
+      const timer = setTimeout(() => bootstrapController.abort(), 3000);
+      try {
+        return (await api('/bootstrap?site_id=' + siteId, {signal: bootstrapController.signal})).data;
+      } finally {
+        clearTimeout(timer);
+      }
+    };
     (async () => {
       try {
         const id = await readMeta('working:' + user.id);
@@ -973,7 +982,7 @@ function Capture({user, onSaved}: {user: User; onSaved: () => void}) {
           let cfg = (await readMeta('config:' + user.id + ':' + d.site_id)) || (await readMeta('config:' + user.id));
           if (navigator.onLine && d.site_id) {
             try {
-              cfg = (await api('/bootstrap?site_id=' + d.site_id)).data;
+              cfg = await fetchBootstrap(d.site_id);
               await putMeta('config:' + user.id + ':' + d.site_id, cfg);
             } catch {}
           }
@@ -983,7 +992,11 @@ function Capture({user, onSaved}: {user: User; onSaved: () => void}) {
           if (nextOptions?.length && (d.config_revision !== nextRev || !d.category_options?.length)) {
             const category = nextOptions.some((c: any) => c.code === d.category) ? d.category : nextOptions[0].code;
             const updated = {...d, config_revision: nextRev, category_options: nextOptions, category};
-            await saveDraft(updated);
+            try {
+              await saveDraft(updated);
+            } catch {
+              if (!cancelled) setError(t('error.quota'));
+            }
             if (cancelled) return;
             currentDraft.current = updated;
             setDraft(updated);
@@ -996,7 +1009,7 @@ function Capture({user, onSaved}: {user: User; onSaved: () => void}) {
           let cfg = (await readMeta('config:' + user.id + ':' + defaultSite)) || (await readMeta('config:' + user.id));
           if (navigator.onLine && defaultSite) {
             try {
-              cfg = (await api('/bootstrap?site_id=' + defaultSite)).data;
+              cfg = await fetchBootstrap(defaultSite);
               await putMeta('config:' + user.id + ':' + defaultSite, cfg);
             } catch {}
           }
@@ -1015,6 +1028,7 @@ function Capture({user, onSaved}: {user: User; onSaved: () => void}) {
     })();
     return () => {
       cancelled = true;
+      bootstrapController.abort();
     };
   }, [user.id]);
 

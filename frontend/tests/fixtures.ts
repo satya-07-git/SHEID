@@ -82,6 +82,12 @@ export function assertDisposableLocalAdminDb():string{
  if(!['postgres:','postgresql:'].includes(parsed.protocol)||!['127.0.0.1','localhost','::1'].includes(host)){
   throw new Error('Refusing to seed site_config_owners on a non-loopback database. Use a local disposable database.');
  }
+ for(const key of parsed.searchParams.keys()){
+  const lower=key.toLowerCase();
+  if(lower==='host'||lower==='hostaddr'){
+   throw new Error('Refusing ADMIN_DATABASE_URL with host or hostaddr query overrides.');
+  }
+ }
  if(!parsed.pathname||parsed.pathname==='/'){
   throw new Error('ADMIN_DATABASE_URL must include a database name.');
  }

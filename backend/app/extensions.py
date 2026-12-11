@@ -16,11 +16,11 @@ STATES={'received','under_review','assigned','inspected','mitigation_pending','c
 def resolve_tz(tz_name:str|None=None):
     if tz_name:
         try:return ZoneInfo(tz_name)
-        except ZoneInfoNotFoundError:fail(422,'Unknown timezone.')
+        except (ZoneInfoNotFoundError,ValueError,OSError):fail(422,'Unknown timezone.')
     configured=os.environ.get('SHIELD_TIMEZONE')
     if configured:
         try:return ZoneInfo(configured)
-        except ZoneInfoNotFoundError:pass
+        except (ZoneInfoNotFoundError,ValueError,OSError):pass
     return datetime.now().astimezone().tzinfo or timezone.utc
 def date_bounds(received_from:date|None,received_to:date|None,tz_name:str|None=None):
     if received_from is None and received_to is None:return None,None

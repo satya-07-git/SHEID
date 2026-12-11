@@ -298,8 +298,9 @@ def close(case_id:uuid.UUID,body:Decision,request:Request,u=Depends(actor)):
         target=one(c,'SELECT task_id FROM results WHERE case_id=%s ORDER BY created_at DESC,id DESC LIMIT 1',(case_id,))
         if not target:fail(409,'No submitted task result is available for closure review.')
         status='closed' if body.decision=='approve' else ('mitigation_pending' if x['closure_outcome']=='action_recorded' else 'assigned')
-        if body.decision=='request_rework':c.execute("UPDATE tasks SET status='rework',version=version+1 WHERE id=%s AND status='submitted'",(target['task_id'],))
-        else:c.execute("UPDATE tasks SET status='accepted',version=version+1 WHERE id=%s AND status='submitted'",(target['task_id'],))
+        new_task_status='rework' if body.decision=='request_rework' else 'accepted'
+        updated=one(c,'UPDATE tasks SET status=%s,version=version+1 WHERE id=%s AND status=%s RETURNING id',(new_task_status,target['task_id'],'submitted'))
+        if not updated:fail(409,'Task is no longer submitted for closure review.')
         advance(c,x,status,disposition=body.reason);event(c,u,x,'closure_'+body.decision,body.model_dump());return case_result(x)
     return case_command(case_id,body,request,u,run)
 @app.post('/api/v1/cases/{case_id}/reopen')
