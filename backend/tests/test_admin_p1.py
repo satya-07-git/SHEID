@@ -37,7 +37,10 @@ def test_configuration_proposal_owner_approval_immutable_history_and_old_revisio
         if revision:data['config_revision']=revision
         return reporter.post('/api/v1/reports',json=data,headers={'Idempotency-Key':str(uuid.uuid4())})
     assert report('dust_event').status_code==201 # Original clients remain valid.
-    assert report('p1_custom',published['version']).status_code==201
+    custom_cid=str(uuid.uuid4())
+    custom_payload={'client_report_id':custom_cid,'site_id':str(SITE),'observed_at':'2026-12-05T00:00:00Z','landmark_text':'SYNTHETIC P1 offline policy','category':'p1_custom','config_revision':published['version']}
+    first_custom=reporter.post('/api/v1/reports',json=custom_payload,headers={'Idempotency-Key':str(uuid.uuid4())})
+    assert first_custom.status_code==201
     assert report('p1_custom').status_code==422
     assert report('forged_category',published['version']).status_code==422
     assert owner.post('/api/v1'+route+'/proposals',json=body,headers={'Idempotency-Key':str(uuid.uuid4())}).status_code==409
@@ -45,6 +48,9 @@ def test_configuration_proposal_owner_approval_immutable_history_and_old_revisio
     current=published['version'];restore=post(owner,route+'/proposals',{'expected_version':current,'configuration':DEFAULT,'reason':'Restore synthetic test defaults'})
     post(owner,route+'/'+str(restore['version'])+'/publish',{'expected_version':current,'reason':'Owner approved restored defaults'})
     assert report('p1_custom',published['version']).status_code==201
+    # Retrying an already-committed report with a new Idempotency-Key still replays its receipt.
+    retry_custom=reporter.post('/api/v1/reports',json=custom_payload,headers={'Idempotency-Key':str(uuid.uuid4())})
+    assert retry_custom.status_code==201 and retry_custom.json()['data']['report_id']==first_custom.json()['data']['report_id']
 
 
 def test_admin_without_explicit_owner_cannot_publish_and_wrong_site_is_denied(sandbox):

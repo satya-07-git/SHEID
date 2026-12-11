@@ -129,13 +129,13 @@ def create(body:Report,request:Request,u=Depends(actor)):
     payload=body.model_dump(mode='json')
     if body.config_revision is None:payload.pop('config_revision',None)
     with transaction(u['tenant_id']) as c:
-        validate_choice(c,body.site_id,'categories',body.category,body.config_revision)
         def perform():
             c.execute('SELECT pg_advisory_xact_lock(hashtextextended(%s,0))',(str(u['tenant_id'])+str(body.client_report_id),))
             old=one(c,'SELECT * FROM reports WHERE client_report_id=%s',(body.client_report_id,))
             if old:
                 if old['reporter_id']!=u['id'] or old['payload_hash']!=digest(payload):fail(409,'Report ID already used for different source input.')
                 v=report_view(c,u,old);return {'report_id':old['id'],'case_id':v['case_id'],'received_at':old['received_at'],'version':old['version'],'case_status':v['case_status']}
+            validate_choice(c,body.site_id,'categories',body.category,body.config_revision)
             if body.device_id:
                 d=resource(c,'devices',body.device_id)
                 if d['user_id']!=u['id'] or d['revoked_at']:fail(403,'Device not authorized.')
