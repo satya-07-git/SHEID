@@ -6,3 +6,7 @@ node_modules/
 frontend/dist/
 .env
 *.pyc
+.env.*
+!.env.example
+supabase/.env
+docs/demo/page@*.webm

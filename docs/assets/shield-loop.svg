@@ -1,0 +1,139 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 275" width="100%" role="img" aria-label="SHIELD End-to-End Accountability Loop">
+  <defs>
+    <linearGradient id="loopBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0D1E2B"/>
+      <stop offset="100%" stop-color="#112B36"/>
+    </linearGradient>
+    <linearGradient id="stageCard" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#153243"/>
+      <stop offset="100%" stop-color="#102533"/>
+    </linearGradient>
+    <clipPath id="loopClip">
+      <rect width="1120" height="275" rx="16"/>
+    </clipPath>
+    <style>
+      .sans { font-family: 'Inter', 'Noto Sans', 'Segoe UI', system-ui, -apple-system, sans-serif; }
+      .mono { font-family: 'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, monospace; }
+
+      .flow-dash {
+        stroke-dasharray: 6 6;
+        animation: dashMove 1.4s linear infinite;
+      }
+      .rework-dash {
+        stroke-dasharray: 7 7;
+        animation: dashMove 2.2s linear infinite;
+      }
+
+      .c1 { animation: cardFocus 7.5s ease-in-out 0s infinite; }
+      .c2 { animation: cardFocus 7.5s ease-in-out 1.5s infinite; }
+      .c3 { animation: cardFocus 7.5s ease-in-out 3.0s infinite; }
+      .c4 { animation: cardFocus 7.5s ease-in-out 4.5s infinite; }
+      .c5 { animation: cardFocus 7.5s ease-in-out 6.0s infinite; }
+
+      @keyframes dashMove {
+        to { stroke-dashoffset: -24; }
+      }
+      @keyframes cardFocus {
+        0%, 24%, 100% { stroke: #294E5E; stroke-width: 1.5; }
+        10% { stroke: #6BC4B5; stroke-width: 2.2; }
+      }
+    </style>
+  </defs>
+
+  <g clip-path="url(#loopClip)">
+    <rect width="1120" height="275" fill="url(#loopBg)"/>
+
+    <!-- Header -->
+    <text x="28" y="32" class="mono" font-size="11.5" font-weight="700" fill="#6BC4B5" letter-spacing="1.2">ACCOUNTABILITY LOOP · END-TO-END VERIFIED WORKFLOW</text>
+    <text x="1092" y="32" text-anchor="end" class="mono" font-size="11" fill="#7FA1B0">SEPARATION OF DUTIES ENFORCED SERVER-SIDE</text>
+
+    <!-- Forward Connectors -->
+    <line class="flow-dash" x1="212" y1="122" x2="245" y2="122" stroke="#6BC4B5" stroke-width="2"/>
+    <line class="flow-dash" x1="433" y1="122" x2="466" y2="122" stroke="#6BC4B5" stroke-width="2"/>
+    <line class="flow-dash" x1="654" y1="122" x2="687" y2="122" stroke="#6BC4B5" stroke-width="2"/>
+    <line class="flow-dash" x1="875" y1="122" x2="908" y2="122" stroke="#6BC4B5" stroke-width="2"/>
+
+    <!-- Arrowheads -->
+    <polygon points="243,117 243,127 250,122" fill="#6BC4B5"/>
+    <polygon points="464,117 464,127 471,122" fill="#6BC4B5"/>
+    <polygon points="685,117 685,127 692,122" fill="#6BC4B5"/>
+    <polygon points="906,117 906,127 913,122" fill="#6BC4B5"/>
+
+    <!-- Rework / Reopen Feedback Loop -->
+    <path class="rework-dash" d="M 1002 192 L 1002 232 L 560 232 L 560 198" fill="none" stroke="#E09F5A" stroke-width="1.8" stroke-opacity="0.85"/>
+    <polygon points="555,202 565,202 560,193" fill="#E09F5A"/>
+    <rect x="698" y="220" width="166" height="22" rx="11" fill="#182B38" stroke="#E09F5A" stroke-opacity="0.6" stroke-width="1"/>
+    <text x="781" y="234.5" text-anchor="middle" class="mono" font-size="10.5" font-weight="600" fill="#F2BE82">REWORK / REOPEN PATH</text>
+
+    <!-- Animated Traveling Telemetry Packet across Forward Path -->
+    <circle r="4.5" fill="#6BC4B5">
+      <animateMotion dur="5s" repeatCount="indefinite" path="M 118 122 L 1002 122"/>
+      <animate attributeName="opacity" values="0;1;1;1;0" dur="5s" repeatCount="indefinite"/>
+    </circle>
+
+    <!-- Stage 1: Capture -->
+    <g transform="translate(24, 52)">
+      <rect class="c1" width="188" height="140" rx="12" fill="url(#stageCard)"/>
+      <rect x="14" y="14" width="38" height="20" rx="6" fill="#006B64" fill-opacity="0.45"/>
+      <text x="33" y="27.5" text-anchor="middle" class="mono" font-size="10.5" font-weight="700" fill="#6BC4B5">01</text>
+      <text x="60" y="28" class="mono" font-size="10.5" font-weight="600" fill="#8FB0BE">REPORTER</text>
+      <text x="14" y="60" class="sans" font-size="16" font-weight="700" fill="#FFFFFF">Safe Capture</text>
+      <text x="14" y="83" class="sans" font-size="12" fill="#A5BCC7">Optional photo, GPS</text>
+      <text x="14" y="100" class="sans" font-size="12" fill="#A5BCC7">or landmark, note</text>
+      <rect x="14" y="113" width="160" height="16" rx="4" fill="#0D1D28"/>
+      <text x="94" y="124.5" text-anchor="middle" class="mono" font-size="9.5" fill="#6BC4B5">IndexedDB Offline Draft</text>
+    </g>
+
+    <!-- Stage 2: Sync -->
+    <g transform="translate(245, 52)">
+      <rect class="c2" width="188" height="140" rx="12" fill="url(#stageCard)"/>
+      <rect x="14" y="14" width="38" height="20" rx="6" fill="#006B64" fill-opacity="0.45"/>
+      <text x="33" y="27.5" text-anchor="middle" class="mono" font-size="10.5" font-weight="700" fill="#6BC4B5">02</text>
+      <text x="60" y="28" class="mono" font-size="10.5" font-weight="600" fill="#8FB0BE">OUTBOX</text>
+      <text x="14" y="60" class="sans" font-size="16" font-weight="700" fill="#FFFFFF">Retry-Safe Sync</text>
+      <text x="14" y="83" class="sans" font-size="12" fill="#A5BCC7">Stable IDs, bounded</text>
+      <text x="14" y="100" class="sans" font-size="12" fill="#A5BCC7">retries, auth pause</text>
+      <rect x="14" y="113" width="160" height="16" rx="4" fill="#0D1D28"/>
+      <text x="94" y="124.5" text-anchor="middle" class="mono" font-size="9.5" fill="#6BC4B5">Idempotency-Key Replay</text>
+    </g>
+
+    <!-- Stage 3: Review -->
+    <g transform="translate(466, 52)">
+      <rect class="c3" width="188" height="140" rx="12" fill="url(#stageCard)"/>
+      <rect x="14" y="14" width="38" height="20" rx="6" fill="#006B64" fill-opacity="0.45"/>
+      <text x="33" y="27.5" text-anchor="middle" class="mono" font-size="10.5" font-weight="700" fill="#6BC4B5">03</text>
+      <text x="60" y="28" class="mono" font-size="10.5" font-weight="600" fill="#8FB0BE">REVIEWER</text>
+      <text x="14" y="60" class="sans" font-size="16" font-weight="700" fill="#FFFFFF">Triage &amp; Assign</text>
+      <text x="14" y="83" class="sans" font-size="12" fill="#A5BCC7">Site-scoped queue,</text>
+      <text x="14" y="100" class="sans" font-size="12" fill="#A5BCC7">due time &amp; owner</text>
+      <rect x="14" y="113" width="160" height="16" rx="4" fill="#0D1D28"/>
+      <text x="94" y="124.5" text-anchor="middle" class="mono" font-size="9.5" fill="#6BC4B5">Advisory Lock + SLA</text>
+    </g>
+
+    <!-- Stage 4: Execute -->
+    <g transform="translate(687, 52)">
+      <rect class="c4" width="188" height="140" rx="12" fill="url(#stageCard)"/>
+      <rect x="14" y="14" width="38" height="20" rx="6" fill="#006B64" fill-opacity="0.45"/>
+      <text x="33" y="27.5" text-anchor="middle" class="mono" font-size="10.5" font-weight="700" fill="#6BC4B5">04</text>
+      <text x="60" y="28" class="mono" font-size="10.5" font-weight="600" fill="#8FB0BE">FIELD OPS</text>
+      <text x="14" y="60" class="sans" font-size="16" font-weight="700" fill="#FFFFFF">Inspect &amp; Mitigate</text>
+      <text x="14" y="83" class="sans" font-size="12" fill="#A5BCC7">Visit finding, proof</text>
+      <text x="14" y="100" class="sans" font-size="12" fill="#A5BCC7">upload or exception</text>
+      <rect x="14" y="113" width="160" height="16" rx="4" fill="#0D1D28"/>
+      <text x="94" y="124.5" text-anchor="middle" class="mono" font-size="9.5" fill="#6BC4B5">Task-Kind + Role Guard</text>
+    </g>
+
+    <!-- Stage 5: Close -->
+    <g transform="translate(908, 52)">
+      <rect class="c5" width="188" height="140" rx="12" fill="url(#stageCard)"/>
+      <rect x="14" y="14" width="38" height="20" rx="6" fill="#006B64" fill-opacity="0.45"/>
+      <text x="33" y="27.5" text-anchor="middle" class="mono" font-size="10.5" font-weight="700" fill="#6BC4B5">05</text>
+      <text x="60" y="28" class="mono" font-size="10.5" font-weight="600" fill="#8FB0BE">INDEPENDENT</text>
+      <text x="14" y="60" class="sans" font-size="16" font-weight="700" fill="#FFFFFF">Verified Closure</text>
+      <text x="14" y="83" class="sans" font-size="12" fill="#A5BCC7">Self-approval blocked,</text>
+      <text x="14" y="100" class="sans" font-size="12" fill="#A5BCC7">receipts &amp; audit trail</text>
+      <rect x="14" y="113" width="160" height="16" rx="4" fill="#0D1D28"/>
+      <text x="94" y="124.5" text-anchor="middle" class="mono" font-size="9.5" fill="#6BC4B5">Append-Only History</text>
+    </g>
+  </g>
+</svg>

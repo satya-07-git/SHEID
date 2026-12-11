@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "application_url": "http://127.0.0.1:4180",
+  "application_url": "https://shield-field-evidence.vercel.app",
   "epics": {
     "E01": {
       "state": "awaiting_manual",
@@ -19,7 +19,7 @@
         },
         "3": {
           "passed": true,
-          "evidence": "All seeded role routes tested, including admin/unconfigured blocking UI; login rejects caller-selected role/site."
+          "evidence": "Server capabilities and canonical role destinations tested; admin-only uses Access workspace and cannot read operational data, self-promote or approve proof. Unconfigured accounts remain blocked. See docs/ROLE_ACCESS.md."
         }
       },
       "note": "Implementation complete with dedicated regression coverage; see docs/E01_E02_CONTRACT.md. Five-member setup acceptance remains pending."
@@ -51,22 +51,22 @@
       "checks": {
         "0": {
           "passed": true,
-          "evidence": "Verified by backend integration / real-browser tests; scope and commands in docs/M0_TEST_REPORT.md."
+          "evidence": "Dropped-after-commit response browser regression plus three exact replays after a real Compose API restart, retaining one initial event; scripts/replay_after_restart.py."
         },
         "1": {
           "passed": true,
-          "evidence": "Verified by backend integration / real-browser tests; scope and commands in docs/M0_TEST_REPORT.md."
+          "evidence": "Concurrent operation/client identity backend cases; changed-payload 409; browser blocked-conflict test retains immutable command and receipt URL."
         },
         "2": {
           "passed": true,
-          "evidence": "Verified by backend integration / real-browser tests; scope and commands in docs/M0_TEST_REPORT.md."
+          "evidence": "Dedicated preflight/mid-send 401 pause tests persist across reload; 403 stops automatic retry; 503 honors backoff; partial media test retains separate metadata/photo states."
         },
         "3": {
           "passed": true,
-          "evidence": "Verified by backend integration / real-browser tests; scope and commands in docs/M0_TEST_REPORT.md."
+          "evidence": "Own-lookup authority/body/cursor tests; automatic reconnect recovers the same local receipt URL and original client ID; expired offline grant cannot transfer pending authorship."
         }
       },
-      "note": "Implementation and automated checks complete. All listed criteria have recorded automated evidence in the declared desktop environment."
+      "note": "Retry-safe sync complete with frozen commands, reconnect, persisted auth pause, bounded retries and same-origin tab coordination. See docs/E03_CONTRACT.md."
     },
     "E04": {
       "state": "implemented",
@@ -77,25 +77,25 @@
         },
         "1": {
           "passed": true,
-          "evidence": "Verified by backend integration / real-browser tests; scope and commands in docs/M0_TEST_REPORT.md."
+          "evidence": "Private original/derivative MIME, signature variant, scope and source-byte checks; invalid content and size/pixel bounds; real browser source replacement/download."
         },
         "2": {
           "passed": true,
-          "evidence": "Verified by backend integration / real-browser tests; scope and commands in docs/M0_TEST_REPORT.md."
+          "evidence": "Actual isolated-tenant lease expiry/reclaim fences old publication and retry; transient storage failures retry and expose rejection at the fifth attempt."
         },
         "3": {
           "passed": true,
-          "evidence": "Verified by backend integration / real-browser tests; scope and commands in docs/M0_TEST_REPORT.md."
+          "evidence": "Assigned contractor uploads/replaces rejected action proof on another actor source report; unrelated reporters/task evidence is rejected."
         }
       },
-      "note": "Implementation and automated checks complete. All listed criteria have recorded automated evidence in the declared desktop environment."
+      "note": "Required M0 implementation verified with the complete backend/browser suite. Step-by-step evidence and remaining external gates: docs/M0_COMPLETION_CHECKLIST.md."
     },
     "E05": {
       "state": "implemented",
       "checks": {
         "0": {
           "passed": true,
-          "evidence": "Verified by backend integration / real-browser tests; scope and commands in docs/M0_TEST_REPORT.md."
+          "evidence": "Full reviewer-to-assigned-inspector flow; scoped task access and named assignment checks; private original photo download in the browser."
         },
         "1": {
           "passed": true,
@@ -103,14 +103,14 @@
         },
         "2": {
           "passed": true,
-          "evidence": "Verified by backend integration / real-browser tests; scope and commands in docs/M0_TEST_REPORT.md."
+          "evidence": "Real filter/pagination tests and delayed older queue response cannot replace a newer selected filter; no dummy optional controls."
         },
         "3": {
           "passed": true,
           "evidence": "Verified by backend integration / real-browser tests; scope and commands in docs/M0_TEST_REPORT.md."
         }
       },
-      "note": "Implementation and automated checks complete. All listed criteria have recorded automated evidence in the declared desktop environment."
+      "note": "Required M0 implementation verified with the complete backend/browser suite. Step-by-step evidence and remaining external gates: docs/M0_COMPLETION_CHECKLIST.md."
     },
     "E06": {
       "state": "implemented",
@@ -129,14 +129,14 @@
         },
         "3": {
           "passed": true,
-          "evidence": "Verified by backend integration / real-browser tests; scope and commands in docs/M0_TEST_REPORT.md."
+          "evidence": "Real invalid task photo replaced before result acceptance; injected closure 503 retries only the closure request, recording exactly one action result."
         },
         "4": {
           "passed": true,
           "evidence": "Verified by backend integration / real-browser tests; scope and commands in docs/M0_TEST_REPORT.md."
         }
       },
-      "note": "Implementation and automated checks complete. All listed criteria have recorded automated evidence in the declared desktop environment."
+      "note": "Required M0 implementation verified with the complete backend/browser suite. Step-by-step evidence and remaining external gates: docs/M0_COMPLETION_CHECKLIST.md. Tasks grouped as overdue/open/submitted with stable due-time order."
     },
     "E09": {
       "state": "awaiting_manual",
@@ -176,7 +176,7 @@
           "evidence": "Verified by backend integration / real-browser tests; scope and commands in docs/M0_TEST_REPORT.md."
         }
       },
-      "note": "Implementation and automated checks complete. All listed criteria have recorded automated evidence in the declared desktop environment."
+      "note": "Role-aware field/console navigation, capability-driven actions and current online membership renewal verified. Admin Access/policy views added; unauthorized URLs remain blocked. See docs/ROLE_ACCESS.md."
     },
     "E14": {
       "state": "implemented",
@@ -191,10 +191,24 @@
         },
         "2": {
           "passed": true,
-          "evidence": "Verified by backend integration / real-browser tests; scope and commands in docs/M0_TEST_REPORT.md."
+          "evidence": "Draft receipt resumes editing; auth pause and expired-grant ownership; photo replacement; actual server rework reconciles saved stale intent while archiving original payload/blobs; refresh timestamp reflects the actual read."
         }
       },
-      "note": "Implementation and automated checks complete. All listed criteria have recorded automated evidence in the declared desktop environment."
+      "note": "Required M0 implementation verified with the complete backend/browser suite. Step-by-step evidence and remaining external gates: docs/M0_COMPLETION_CHECKLIST.md. Reporter-readable history and receipt IDs/media labels verified; internal event payloads/actors excluded. Unsaved-edit navigation recovery is covered in workspace.spec.ts."
+    },
+    "E15": {
+      "state": "implemented",
+      "checks": {
+        "0": {
+          "passed": true,
+          "evidence": "Audited invitation/acceptance and role/site controls verified locally and live; immediate online revocation, scope and self-promotion denial. Disconnected-device limits documented."
+        },
+        "1": {
+          "passed": true,
+          "evidence": "Immutable configuration proposals and explicit owner publication; old/new saved revisions accepted, forged choices denied; admin ownership adds no case/proof approval. See docs/HOSTED_P1_VERIFICATION.md."
+        }
+      },
+      "note": "P1 admin flow deployed and verified: 91 backend tests, 50 browser scenarios, 16 live P1 checks including actual invite email acceptance. Wider pilot gates remain independent."
     }
   },
   "journeys": {
@@ -273,7 +287,7 @@
       "evidence": "Recorded automated/restore evidence; manual device/rules/rehearsal gates stay open."
     },
     "6": {
-      "passed": true,
+      "passed": false,
       "evidence": "Recorded automated/restore evidence; manual device/rules/rehearsal gates stay open."
     },
     "7": {
@@ -497,32 +511,232 @@
       "epic": "E14",
       "state": "implemented",
       "note": "Implementation and automated checks complete. All listed criteria have recorded automated evidence in the declared desktop environment."
+    },
+    {
+      "at": "2026-12-04T09:56:28.071825+00:00",
+      "epic": "E01",
+      "state": "awaiting_manual",
+      "note": "Implementation and automated checks complete. Manual team/device acceptance remains open."
+    },
+    {
+      "at": "2026-12-04T09:56:28.071825+00:00",
+      "epic": "E02",
+      "state": "awaiting_manual",
+      "note": "Implementation and automated checks complete. Manual team/device acceptance remains open."
+    },
+    {
+      "at": "2026-12-04T09:56:28.071825+00:00",
+      "epic": "E03",
+      "state": "implemented",
+      "note": "Implementation and automated checks complete. All listed criteria have recorded automated evidence in the declared desktop environment."
+    },
+    {
+      "at": "2026-12-04T09:56:28.071825+00:00",
+      "epic": "E04",
+      "state": "implemented",
+      "note": "Implementation and automated checks complete. All listed criteria have recorded automated evidence in the declared desktop environment."
+    },
+    {
+      "at": "2026-12-04T09:56:28.071825+00:00",
+      "epic": "E05",
+      "state": "implemented",
+      "note": "Implementation and automated checks complete. All listed criteria have recorded automated evidence in the declared desktop environment."
+    },
+    {
+      "at": "2026-12-04T09:56:28.071825+00:00",
+      "epic": "E06",
+      "state": "implemented",
+      "note": "Implementation and automated checks complete. All listed criteria have recorded automated evidence in the declared desktop environment."
+    },
+    {
+      "at": "2026-12-04T09:56:28.071825+00:00",
+      "epic": "E09",
+      "state": "awaiting_manual",
+      "note": "Implementation and automated checks complete. Manual team/device acceptance remains open."
+    },
+    {
+      "at": "2026-12-04T09:56:28.071825+00:00",
+      "epic": "E13",
+      "state": "implemented",
+      "note": "Implementation and automated checks complete. All listed criteria have recorded automated evidence in the declared desktop environment."
+    },
+    {
+      "at": "2026-12-04T09:56:28.071825+00:00",
+      "epic": "E14",
+      "state": "implemented",
+      "note": "Implementation and automated checks complete. All listed criteria have recorded automated evidence in the declared desktop environment."
+    },
+    {
+      "at": "2026-12-04T10:25:11.210944+00:00",
+      "epic": "E09",
+      "message": "PRD/UX completion pass: 25 backend and 27 browser tests passed; production build, restore and planning checks passed. Brand UI, keyboard navigation, readiness expiry, privacy-safe receipt history and due-grouped tasks verified. Two CodeRabbit minor findings fixed, major hypothesis refuted; verification review interrupted. Manual gates remain pending."
+    },
+    {
+      "at": "2026-12-04T11:18:10.887312+00:00",
+      "epic": "E01",
+      "message": "Supabase Auth/Database/private Storage integration prepared. 42 backend and 32 browser scenarios pass, including RLS, live-session checks, private transfer, PKCE and stalled-auth recovery. Runtime remains local. Hosted project access, real provider checks, advisors and cutover are pending; post-fix CodeRabbit review is running."
+    },
+    {
+      "at": "2026-12-05T10:12:06.680667+00:00",
+      "epic": "E01",
+      "message": "Supabase cutover completed with owner binding preserved; live Google and OTP verified, 2222 reports and 913 files migrated, private upload/worker/reviewer acceptance passed. Source preserved; production gates remain."
+    },
+    {
+      "at": "2026-12-05T17:48:00.329008+00:00",
+      "message": "Public HTTPS deployment and exact auth redirects verified. Hosted HMAC scheduler and key rotation complete. Large image upload/download and scheduled worker acceptance passed; 2224-report/917-object encrypted restore passed. CodeRabbit follow-up findings fixed; 66 backend/recovery and 15 Auth browser tests pass. Real production gates remain explicit."
+    },
+    {
+      "at": "2026-12-05T17:58:23.824183+00:00",
+      "message": "Fresh public Google login passed. Rotation remains unconfirmed by Google client inventory. Owner-approved encrypted application archive copied to private Drive; size/MD5 and owner-only access verified, key excluded. Health advisor clear; Pro-only security warning and external pilot/recovery gates remain."
+    },
+    {
+      "at": "2026-12-05T18:16:23.253799+00:00",
+      "message": "Investigated callback transport error; deployed bounded session-read retry and verified fresh real Google login to reviewer queue. 16 browser regressions pass. Google client still exposes only original enabled credential; rotation remains pending owner creation/save. No domain/paid-plan/pilot approvals fabricated."
+    },
+    {
+      "at": "2026-12-06T10:53:56.727127+00:00",
+      "message": "Implemented centralized site/role/resource policy and capability-driven routes/actions; added audited versioned existing-account membership administration, task-kind revocation enforcement and compatible recovery snapshots. 80 backend and 47 browser tests passed in disposable local databases; desktop/360px admin policy screens inspected. Hosted rollout and remaining E15 invitation/configuration work are pending."
+    },
+    {
+      "at": "2026-12-06T11:34:13.440295+00:00",
+      "message": "Applied hosted role_access migration and promoted dpl_D117wA9UpVpTXHtRNsNpCKAraEuj. Fixed Vercel rewrite metadata breaking strict own lookup. 87 backend tests, 47 browser regressions, 15 live API groups, nine real-session role workspaces and nine public checks passed. Removed nine temporary Auth identities, disabled synthetic accounts/sites, preserved original 2,224 reports/cases and 3,511 events. Current scoped runtime error scan returned zero entries; remaining P1/pilot gates remain open."
     }
   ],
-  "updated_at": "2026-12-04T07:41:27.589731+00:00",
+  "updated_at": "2026-12-06T18:45:19.934483+05:30",
   "summary": {
-    "backend_tests": 18,
-    "browser_scenarios": 9,
+    "backend_tests": 87,
+    "browser_scenarios": 47,
+    "offline_burst_repetitions": 5,
+    "supplemental_offline_submissions": 100,
     "physical_android": "pending",
     "event_rules": "not supplied",
     "team_rehearsal": "pending",
     "restore": {
       "status": "passed",
-      "scope": "Disposable local demo restore; no RPO/RTO promise",
+      "scope": "Disposable local demo restore; all nonexpired referenced source/derivative objects verified; no RPO/RTO promise",
       "counts": {
-        "reports": 313,
-        "cases": 313,
-        "case_events": 484,
-        "tasks": 52,
-        "media_assets": 77
+        "reports": 1178,
+        "cases": 1178,
+        "case_events": 1623,
+        "tasks": 137,
+        "media_assets": 203
       },
-      "ready_media_verified": 42,
+      "ready_media_verified": 117,
+      "referenced_objects_verified": 277,
       "rls_policies": 13,
-      "duration_seconds": 3.72,
-      "backup": ".runtime/backups/20261204-130754"
+      "duration_seconds": 2.18,
+      "backup": ".runtime/backups/20261204-154830"
     },
     "api_restart_replay": "passed",
     "synthetic_fixture_count": 100,
-    "offline_burst_submissions": 20
+    "offline_burst_submissions": 20,
+    "browser_tests": 47,
+    "ui_review": "Desktop and 360px screenshots; keyboard, reflow, unsaved-edit recovery, idle sync and readiness expiry verified",
+    "coderabbit": "Fresh changed-file review completed: zero findings. Focused worker/HMAC follow-up: 4 major and 2 minor findings/questions; confirmed causes fixed and 66 regression tests pass. No clean remote post-fix rerun claimed.",
+    "supabase": {
+      "state": "public_https_synthetic_product_verified",
+      "backend_tests": 46,
+      "browser_tests": 34,
+      "provider_tests": "Auth/Storage HTTP and Google browser responses mocked; database roles/RLS/copy use real isolated PostgreSQL",
+      "hosted_migration": "Complete: 2222 reports/cases, 3506 events, 913 checksummed objects; owner onboarding preserved",
+      "hosted_advisors": "Security/performance/health complete; one plan-limited leaked-password-protection warning",
+      "google_live_sign_in": "Passed again on public HTTPS after callback transport-recovery fix; reviewer queue loaded",
+      "post_fix_review": "Completed scripts review, 19 findings/questions triaged; confirmed issues fixed and 25 regression tests pass; no clean remote recheck claimed",
+      "browser_verification": "Real Google sign-in, session reload, migrated queue pagination and private image loaded; one OAuth-navigation MutationObserver console entry recorded",
+      "auth_configuration": "Google enabled, OTP enabled, invited signup only; same verified Auth identity mapped to owner actor",
+      "runtime_connections": "API and worker verify-full TLS with official CA; restricted roles, refreshed private runtime passwords",
+      "source_backup": "Frozen backup/restore passed: 2222 reports, 3506 events, 913 referenced objects; source API/worker remain stopped",
+      "hosted_preview": "Main 4180 and preview 4181 healthy against Supabase",
+      "hosted_storage": "913 migrated checksums passed; new private upload/worker/original checksum and unsigned denial passed",
+      "transfer_dry_run": "Reconciled owner-bootstrap dry run passed; final transfer applied and verified",
+      "auth_ux": "Google-first branded button; passwordless eight-digit email OTP; role/site resolved by server; local demo password preserved",
+      "email_otp": "Real inbox delivery and browser verification passed; eight digits / 600 seconds",
+      "smtp": "Brevo configured; only approved 13.235.102.149 authorized and SMTP blocking enabled",
+      "migration_security_tests": 25,
+      "public_url": "https://shield-field-evidence.vercel.app",
+      "deployment_id": "dpl_GPyJEnBrBBbCx5euuiRs9p6kmgVU",
+      "latest_backend_recovery_tests": 66,
+      "latest_auth_browser_tests": 16,
+      "hosted_worker": "Minute Cron/pg_net HMAC requests return HTTP 200; bounded maintenance precedes jobs; cleanup progress persisted; trigger rotated",
+      "public_acceptance": "Real Google reviewer login and migrated photo; 4726306-byte upload, hosted-only worker processing, API and actual browser original download checksums passed",
+      "hosted_application_backup": "Encrypted archive restore passed: 2224 reports/cases, 3510 events, 917 objects, 19 forced-RLS tables; managed Auth excluded",
+      "remaining_launch_gates": [
+        "Disclosed provider credential replacement; old SMTP key retained per owner instruction",
+        "Verified email domain",
+        "Pro-only leaked-password protection or explicit risk decision",
+        "Managed Auth/project recovery, recurring off-machine archive retention and recovery objective",
+        "Real team onboarding, physical Android/offline, assistive/outdoor/Odia acceptance, rehearsal and policy ownership"
+      ],
+      "google_rotation": "Still unconfirmed: refreshed Google Cloud client inventory contains only original enabled secret",
+      "off_machine_backup": {
+        "state": "one_time_verified",
+        "url": "https://drive.google.com/file/d/1xTThWYfaUCQNwb4ZrQtCMwNzd10DCOJx/view?usp=drivesdk",
+        "verification_url": "https://drive.google.com/file/d/1Q_5MIksbg3osaygQZJ-06FAXp9ISc4nD/view?usp=drivesdk",
+        "encrypted": true,
+        "key_uploaded": false,
+        "owner_only": true,
+        "recurring_schedule": "pending"
+      },
+      "callback_recovery": "One bounded retry for application session GET transport failure; provider single-use code exchange is never replayed; 16 browser tests passed",
+      "callback_review": "Completed: 2 major questions refuted by existing chunk-replay regression and CaseDetail route key; no confirmed new fix remaining"
+    },
+    "latest_auth_browser_tests": 16,
+    "hosted_restore": {
+      "status": "passed",
+      "counts": {
+        "tenants": 2,
+        "sites": 3,
+        "users": 11,
+        "memberships": 11,
+        "devices": 0,
+        "reports": 2224,
+        "cases": 2224,
+        "tasks": 411,
+        "results": 303,
+        "media_assets": 617,
+        "evidence_links": 109,
+        "case_events": 3510,
+        "audit_events": 3783,
+        "sync_operations": 4749,
+        "jobs": 555,
+        "change_log": 3510
+      },
+      "objects_verified": 917,
+      "managed_auth_restored": false,
+      "rls_tables": 19
+    },
+    "role_access": {
+      "backend_tests": 87,
+      "browser_tests": 47,
+      "environment": "Disposable local PostgreSQL/PostGIS databases; separate port 4188 browser API; local stand-ins for managed Supabase identity schema plus provider browser fixtures",
+      "build": "TypeScript/Vite passed",
+      "production_rollout": "complete",
+      "epic_contract": "docs/ROLE_ACCESS.md",
+      "previews": [
+        "docs/ui/access-desktop.png",
+        "docs/ui/access-policy-mobile.png"
+      ],
+      "reproduce": "scripts/check_access.py",
+      "hosted_migration": "20261206110320_role_access",
+      "deployment_id": "dpl_D117wA9UpVpTXHtRNsNpCKAraEuj",
+      "live_api_check_groups": 15,
+      "live_role_workspaces": 9,
+      "live_public_checks": 9,
+      "temporary_auth_identities_removed": 9,
+      "original_data_retained": true,
+      "verification_report": "docs/HOSTED_ROLE_ACCESS_VERIFICATION.md",
+      "runtime_error_scan": "0 error entries for the deployment in the final 40-minute scan"
+    },
+    "admin_p1": {
+      "backend_tests": 91,
+      "browser_tests": 50,
+      "live_checks": 16,
+      "deployment_id": "dpl_F2UK4jt1fict88N5xkFy1H3fMGL9",
+      "hosted_migration": "20261206130637_admin_p1",
+      "report": "docs/HOSTED_P1_VERIFICATION.md",
+      "temporary_auth_identities_removed": 2,
+      "forced_rls_tables": 25,
+      "original_evidence_retained": true
+    }
   }
 }

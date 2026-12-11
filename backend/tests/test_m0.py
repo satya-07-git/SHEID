@@ -5,6 +5,7 @@ from io import BytesIO
 from pathlib import Path
 import psycopg,pytest
 from psycopg.types.json import Jsonb
+from psycopg import sql
 from PIL import Image
 from fastapi.testclient import TestClient
 from backend.app.main import app
@@ -64,12 +65,14 @@ def reviewed_assigned():
 
 def test_e01_login_cookie_csrf_membership_and_default_deny():
  c=login('reporter');assert c.get('/api/v1/session').json()['data']['identifier']=='reporter@shield.demo'
+ assert c.get('/api/v1/session/status').json()['data']=={'authenticated':True}
  assert c.cookies.get('shield_session')
  assert 'httponly' in c.post('/api/v1/session/login',json={'identifier':'reporter@shield.demo','password':DATA['password']}).headers['set-cookie'].lower()
  assert c.get('/api/v1/cases',params={'site_id':str(SITE)}).status_code==403
  assert login('admin').get('/api/v1/cases',params={'site_id':str(SITE)}).status_code==403
  assert login('unconfigured').get('/api/v1/session').json()['data']['memberships']==[]
  bad=TestClient(app);assert bad.get('/api/v1/session').status_code==401
+ assert bad.get('/api/v1/session/status').json()['data']=={'authenticated':False}
  assert c.post('/api/v1/devices',json={},headers={'Origin':'https://untrusted.example'}).status_code==403
  assert c.post('/api/v1/devices',json={},headers={'X-CSRF-Token':'wrong'}).status_code==403
 
@@ -143,7 +146,13 @@ def test_e06_full_proof_loop_versions_replay_self_approval_rework_reopen():
  finally:
   with admin() as d:d.execute("DELETE FROM memberships WHERE user_id=%s AND role='reviewer'",(USER['contractor']['id'],))
  closed=post(rv,'/cases/'+r['case_id']+'/closure-decision',{'expected_version':req['case_version'],'decision':'approve','reason':'Independent synthetic action evidence reviewed.'});assert closed['status']=='closed'
- assert rep.get('/api/v1/reports/'+r['report_id']).json()['data']['case_status']=='closed'
+ receipt=rep.get('/api/v1/reports/'+r['report_id']).json()['data']
+ assert receipt['case_status']=='closed'
+ assert receipt['disposition']=='Independent synthetic action evidence reviewed.'
+ assert any(e['event_type']=='closure_approve' for e in receipt['timeline'])
+ assert all(set(e)=={'event_type','occurred_at','version'} for e in receipt['timeline'])
+ assert [e['version'] for e in receipt['timeline']]==sorted(e['version'] for e in receipt['timeline'])
+ assert login('reporter2').get('/api/v1/reports/'+r['report_id']).status_code==404
  opened=post(rv,'/cases/'+r['case_id']+'/reopen',{'expected_version':closed['case_version'],'reason':'New concern; prior history preserved.'});assert opened['status']=='under_review'
  events=rv.get('/api/v1/cases/'+r['case_id']).json()['data']['events'];assert any(x['event_type']=='closure_approve' for x in events);assert len({x['version'] for x in events})==len(events)
  with transaction(TENANT) as d:assert one(d,"SELECT count(*) AS n FROM results WHERE task_id=%s",(m['task_id'],))['n']==1
@@ -268,3 +277,186 @@ def test_e03_own_lookup_is_bounded_and_cannot_be_widened():
  for cursor in ['-1','10001','not-a-cursor']:
   assert owner.get('/api/v1/reports',params={'cursor':cursor}).status_code==400
  assert len(owner.get('/api/v1/reports').json()['data'])<=20
+
+def test_e04_original_media_is_private_signed_and_preserves_source_bytes():
+ c,p,r=report();mid=media(c,r['report_id']);assert process_media(mid)=='ready'
+ original=c.get('/api/v1/media/'+mid+'/download?variant=original').json()['data'];assert original['variant']=='original'
+ response=c.get(original['url']);assert response.status_code==200;assert response.content==png();assert response.headers['content-type']=='image/png';assert 'attachment' in response.headers['content-disposition']
+ derivative=c.get('/api/v1/media/'+mid+'/download').json()['data'];assert c.get(derivative['url']).headers['content-type']=='image/jpeg'
+ assert c.get(original['url'].replace('kind=original','kind=download')).status_code==403
+ for name in ['reporter2','outsider','wrongsite','admin']:
+  other=login(name);assert other.get('/api/v1/media/'+mid+'/download?variant=original').status_code in [403,404];assert other.get(original['url']).status_code in [403,404]
+
+@pytest.fixture
+def isolated_media_job():
+ from backend.app.worker import MEDIA
+ tenant,site,user,rid,mid,jid=[uuid.uuid4() for _ in range(6)];source=MEDIA/(str(mid)+'.upload');selected=MEDIA/(str(jid)+'-selected.jpg');stale=MEDIA/(str(jid)+'-stale.jpg');data=png();source.write_bytes(data);Image.open(BytesIO(data)).convert('RGB').save(selected,'JPEG');stale.write_bytes(selected.read_bytes())
+ try:
+  with admin() as d:
+   d.execute('INSERT INTO tenants VALUES(%s,%s)',(tenant,'Isolated synthetic worker test'))
+   d.execute('INSERT INTO sites(id,tenant_id,name) VALUES(%s,%s,%s)',(site,tenant,'Isolated synthetic site'))
+   d.execute('INSERT INTO users(id,tenant_id,identifier,display_name,password_hash) VALUES(%s,%s,%s,%s,%s)',(user,tenant,str(user)+'@shield.invalid','Synthetic worker fixture','unused'))
+   d.execute("INSERT INTO reports(id,tenant_id,site_id,reporter_id,client_report_id,payload_hash,category,landmark_text,location_source,observed_at,schema_version,privacy_notice_version) VALUES(%s,%s,%s,%s,%s,'test','dust_event','Synthetic lease test','landmark',now(),1,'demo-1')",(rid,tenant,site,user,uuid.uuid4()))
+   d.execute("INSERT INTO media_assets(id,tenant_id,report_id,client_media_id,uploader_id,purpose,state,mime,size_bytes,object_key) VALUES(%s,%s,%s,%s,%s,'source','quarantined','image/png',%s,%s)",(mid,tenant,rid,uuid.uuid4(),user,len(data),source.name))
+   d.execute("INSERT INTO jobs(id,tenant_id,media_id,kind,dedupe_key) VALUES(%s,%s,%s,'media.validate',%s)",(jid,tenant,mid,str(jid)))
+  yield tenant,mid,jid,source,selected,stale,data
+ finally:
+  with admin() as d:
+   for table in ['jobs','media_assets','reports','users','sites']:
+    d.execute(sql.SQL('DELETE FROM {} WHERE tenant_id=%s').format(sql.Identifier(table)),(tenant,))
+   d.execute('DELETE FROM tenants WHERE id=%s',(tenant,))
+  for file in [source,selected,stale]:file.unlink(missing_ok=True)
+
+def test_e04_real_lease_expiry_reclaim_fences_publication_and_retry(isolated_media_job):
+ from backend.app.worker import claim,retry
+ tenant,mid,jid,source,selected,stale,data=isolated_media_job
+ first=claim(tenant);assert first['id']==jid
+ with admin() as d:d.execute("UPDATE jobs SET locked_until=now()-interval '1 second' WHERE id=%s",(jid,))
+ assert not publish(first,True,stale.name,hashlib.sha256(data).hexdigest());assert not retry(first)
+ second=claim(tenant);assert second['id']==jid and second['lease_token']!=first['lease_token'] and second['attempts']==2
+ assert publish(second,True,selected.name,hashlib.sha256(data).hexdigest())
+ assert not publish(first,True,stale.name,hashlib.sha256(data).hexdigest());assert not retry(first)
+ with transaction(tenant) as d:
+  assert one(d,'SELECT derivative_key,state FROM media_assets WHERE id=%s',(mid,))=={'derivative_key':selected.name,'state':'ready'}
+  assert one(d,'SELECT status FROM jobs WHERE id=%s',(jid,))['status']=='completed'
+
+def test_e04_transient_io_retries_then_exposes_exhaustion(isolated_media_job,monkeypatch):
+ from backend.app.worker import claim,process
+ tenant,mid,jid,source,selected,stale,data=isolated_media_job
+ original=Path.read_bytes
+ def denied(path):
+  if path==source:raise PermissionError('Injected storage interruption')
+  return original(path)
+ monkeypatch.setattr(Path,'read_bytes',denied)
+ first=claim(tenant)
+ with pytest.raises(PermissionError):process(first)
+ with transaction(tenant) as d:
+  assert one(d,'SELECT status,attempts FROM jobs WHERE id=%s',(jid,))=={'status':'pending','attempts':1}
+  assert one(d,'SELECT state FROM media_assets WHERE id=%s',(mid,))['state']=='quarantined'
+ with admin() as d:d.execute("UPDATE jobs SET available_at=now(),attempts=4 WHERE id=%s",(jid,))
+ last=claim(tenant);assert last['attempts']==5
+ with pytest.raises(PermissionError):process(last)
+ with transaction(tenant) as d:
+  assert one(d,'SELECT status FROM jobs WHERE id=%s',(jid,))['status']=='failed'
+  assert one(d,'SELECT state FROM media_assets WHERE id=%s',(mid,))['state']=='rejected'
+
+def test_e05_e06_blank_reasons_and_duplicate_evidence_fail_validation():
+ rep,p,r=report();reviewer=login('reviewer')
+ for route,payload in [
+  ('review',{'expected_version':1,'decision':'unsupported','visual_relevance':'uncertain','note':'   '}),
+  ('assign',{'expected_version':1,'assignee_id':USER['inspector']['id'],'due_at':datetime.now(timezone.utc).isoformat(),'instructions':'   '}),
+  ('closure-decision',{'expected_version':1,'decision':'approve','reason':'  '}),
+  ('reopen',{'expected_version':1,'reason':'  '}),
+  ('closure-requests',{'expected_version':1,'outcome':'action_recorded','note':'Synthetic invalid duplicate evidence','evidence_media_ids':[str(SITE)]*2})
+ ]:
+  assert reviewer.post('/api/v1/cases/'+r['case_id']+'/'+route,json=payload,headers={'Idempotency-Key':str(uuid.uuid4())}).status_code==422
+
+def test_e04_task_proof_access_follows_assignment_even_for_source_author():
+ ins,p,r=report(login('inspector'));rv=login('reviewer')
+ state=post(rv,'/cases/'+r['case_id']+'/review',{'expected_version':1,'decision':'accept_for_inspection','visual_relevance':'uncertain','note':'Synthetic staff-authored observation.'})
+ task=post(rv,'/cases/'+r['case_id']+'/assign',{'expected_version':state['case_version'],'assignee_id':USER['inspector']['id'],'due_at':(datetime.now(timezone.utc)+timedelta(hours=1)).isoformat(),'instructions':'Inspect safely.'})
+ proof=media(ins,r['report_id'],task=task['task_id'],purpose='inspection_evidence');assert process_media(proof)=='ready'
+ link=ins.get('/api/v1/media/'+proof+'/download?variant=original');assert link.status_code==200;assert ins.get(link.json()['data']['url']).content==png()
+ result=post(ins,'/tasks/'+task['task_id']+'/inspections',{'expected_version':1,'finding':'visible_dust_observed','visited_at':datetime.now(timezone.utc).isoformat(),'note':'Synthetic visit.','evidence_media_ids':[proof]},status=201)
+ mitigation=post(rv,'/cases/'+r['case_id']+'/mitigation-tasks',{'expected_version':result['case_version'],'assignee_id':USER['contractor']['id'],'due_at':(datetime.now(timezone.utc)+timedelta(hours=1)).isoformat(),'instructions':'Record approved action.','action_type':'road_cleaning_recorded'})
+ ct=login('contractor');other=media(ct,r['report_id'],task=mitigation['task_id'],purpose='action_evidence');assert process_media(other)=='ready'
+ assert ct.get('/api/v1/media/'+other+'/download').status_code==200
+ assert ins.get('/api/v1/media/'+other+'/download').status_code==403
+ assert rv.get('/api/v1/media/'+other+'/download').status_code==200
+
+def test_media_completion_probes_outside_transaction_and_replays_without_storage(monkeypatch):
+ from contextlib import contextmanager
+ from backend.app import main
+ c,p,r=report();data=png()
+ reservation=post(c,'/reports/'+r['report_id']+'/media',{'client_media_id':str(uuid.uuid4()),'mime':'image/png','size_bytes':len(data),'purpose':'source'},status=201)
+ assert c.put(reservation['upload_url'],content=data,headers={'Content-Type':'image/png'}).status_code==200
+ original_transaction=main.transaction;original_exists=main.OBJECTS.exists;depth=0;probes=0
+ @contextmanager
+ def tracked(*args,**kwargs):
+  nonlocal depth
+  with original_transaction(*args,**kwargs) as connection:
+   depth+=1
+   try:yield connection
+   finally:depth-=1
+ def exists(key):
+  nonlocal probes
+  assert depth==0
+  probes+=1;return original_exists(key)
+ monkeypatch.setattr(main,'transaction',tracked);monkeypatch.setattr(main.OBJECTS,'exists',exists)
+ operation=str(uuid.uuid4());path='/media/'+reservation['media_id']+'/complete'
+ result=post(c,path,{},operation,status=202)
+ assert probes==1
+ assert post(c,path,{},operation,status=202)==result and probes==1
+
+def test_worker_lost_publish_ack_never_deletes_committed_derivative(isolated_media_job,monkeypatch):
+ from backend.app import worker
+ tenant,mid,jid,source,selected,stale,data=isolated_media_job
+ job=worker.claim(tenant);real_publish=worker.publish
+ def lost_ack(*args,**kwargs):
+  assert real_publish(*args,**kwargs)
+  raise OSError('Simulated lost COMMIT acknowledgement')
+ monkeypatch.setattr(worker,'publish',lost_ack)
+ with pytest.raises(OSError):worker.process(job)
+ with transaction(tenant) as connection:
+  asset=one(connection,'SELECT derivative_key,state FROM media_assets WHERE id=%s',(mid,))
+  assert asset['state']=='ready' and worker.OBJECTS.exists(asset['derivative_key'])
+  assert one(connection,'SELECT status FROM jobs WHERE id=%s',(jid,))['status']=='completed'
+ # Cleanup only this disposable fixture's generated derivative after checking the pointer.
+ worker.OBJECTS.delete(asset['derivative_key'])
+
+def test_private_task_proof_old_url_is_denied_after_reassignment():
+ rep,reviewer,r,task=reviewed_assigned();inspector=login('inspector')
+ mid=media(inspector,r['report_id'],task=task['task_id'],purpose='inspection_evidence');assert process_media(mid)=='ready'
+ instruction=inspector.get('/api/v1/media/'+mid+'/download?variant=original');assert instruction.status_code==200
+ url=instruction.json()['data']['url'];assert inspector.get(url).status_code==200
+ other_task=uuid.uuid4()
+ with admin() as connection:
+  connection.execute('UPDATE tasks SET assignee_id=%s WHERE id=%s',(USER['contractor']['id'],task['task_id']))
+  connection.execute("INSERT INTO tasks(id,tenant_id,site_id,case_id,assignee_id,kind,due_at,instructions) VALUES(%s,%s,%s,%s,%s,'inspection',now()+interval '1 day','Synthetic second assignment keeps case access')",(other_task,TENANT,SITE,r['case_id'],USER['inspector']['id']))
+ # The inspector still has case access through another task, but loses this proof.
+ assert inspector.get('/api/v1/reports/'+r['report_id']).status_code==200
+ assert inspector.get(url).status_code==403
+
+def test_demo_worker_excludes_disposable_tenants_but_hosted_discovery_includes_them(isolated_media_job,monkeypatch):
+ from backend.app import worker
+ tenant=isolated_media_job[0]
+ monkeypatch.setenv('SHIELD_LOCAL_DEMO','1');monkeypatch.setenv('AUTH_MODE','local');assert tenant not in worker.tenant_ids()
+ monkeypatch.setenv('AUTH_MODE','supabase');assert tenant in worker.tenant_ids()
+
+def test_e04_original_media_restricted_to_uploader_and_reviewer():
+ from backend.app.security import signature
+ rep,p,r=report();mid=media(rep,r['report_id']);assert process_media(mid)=='ready'
+ rv=login('reviewer')
+ v=post(rv,'/cases/'+r['case_id']+'/review',{'expected_version':1,'decision':'accept_for_inspection','visual_relevance':'uncertain','note':'Assigned check.'})
+ post(rv,'/cases/'+r['case_id']+'/assign',{'expected_version':v['case_version'],'assignee_id':USER['inspector']['id'],'due_at':(datetime.now(timezone.utc)+timedelta(hours=1)).isoformat(),'instructions':'Check derivative only.'})
+ ins=login('inspector')
+ assert ins.get('/api/v1/media/'+mid+'/download').status_code==200
+ assert ins.get('/api/v1/media/'+mid+'/download?variant=original').status_code==403
+ exp=9999999999
+ assert ins.get(f'/api/v1/media/{mid}/bytes?expires={exp}&kind=original&signature={signature(mid,USER["inspector"]["id"],exp,"original")}').status_code==403
+ assert rep.get('/api/v1/media/'+mid+'/download?variant=original').status_code==200
+ assert rv.get('/api/v1/media/'+mid+'/download?variant=original').status_code==200
+
+def test_e04_corrupt_image_rejects_immediately_without_retries(isolated_media_job,monkeypatch):
+ from backend.app import worker
+ from PIL import ImageOps
+ tenant,mid,jid,*_=isolated_media_job
+ monkeypatch.setattr(ImageOps,'exif_transpose',lambda _im:(_ for _ in ()).throw(SyntaxError('Corrupt stream')))
+ job=worker.claim(tenant)
+ worker.process(job)
+ with transaction(tenant) as d:
+  assert one(d,'SELECT state FROM media_assets WHERE id=%s',(mid,))['state']=='rejected'
+  assert one(d,'SELECT status,attempts,last_error_code FROM jobs WHERE id=%s',(jid,))=={'status':'failed','attempts':1,'last_error_code':'invalid_media'}
+
+def test_login_handles_missing_client_and_bad_origin():
+ from fastapi import HTTPException
+ from starlette.requests import Request
+ from starlette.responses import Response
+ from backend.app.main import login as login_handler
+ from backend.app.models import Login
+ req=Request({'type':'http','method':'POST','headers':[(b'origin',b'http://testserver')],'path':'/api/v1/session/login'})
+ with pytest.raises(HTTPException) as exc:
+  login_handler(Login(identifier='unknown@shield.demo',password='wrong'),req,Response())
+ assert exc.value.status_code==401
+ with admin() as d:
+  d.execute('DELETE FROM login_attempts WHERE key_hash=%s',(hashlib.sha256(b'unknownunknown@shield.demo').hexdigest(),))

@@ -12,7 +12,7 @@ A foreground pass processes at most 50 saved commands in creation-time/ID order.
 - 401 pauses sending for the actor in IndexedDB and labels unsent operations **Sign-in required**. Reload/reconnect does not repeatedly probe an expired session. Explicit original-author sign-in or a successful manual session check resumes sending. Existing blocked conflicts stay blocked.
 - 403, 409, 413, 415 and 422 block automatic retry of the affected operation. Intent is retained for inspection. A 403 also stops the current pass.
 - Connection failures, timeouts and transient server failures retain queued intent with exponential backoff plus jitter, capped at five minutes. Reconnect respects that timestamp. A manual retry can run earlier.
-- Tabs coordinate sends through an origin-scoped Web Lock where supported; in-tab coordination remains available otherwise. Server idempotency is the final boundary after crashes or unsupported browser locking.
+- Tabs coordinate sends and photo edits through an origin-scoped Web Lock where supported; a manual retry waits for an active pass rather than losing the click. A change-only BroadcastChannel notification refreshes other tabs without transferring actor data; in-tab coordination remains available otherwise. Server idempotency is the final boundary after crashes or unsupported browser locking.
 - The single-author demo boundary checks pending records even after the cached offline grant expires. A new login cannot acquire or send another actor's unsent commands.
 
 ## Own lookup and receipts
