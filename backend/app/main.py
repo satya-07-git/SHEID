@@ -223,7 +223,10 @@ def new_task(c,u,x,body,kind):
 @app.post('/api/v1/cases/{case_id}/assign')
 def assign(case_id:uuid.UUID,body:Assign,request:Request,u=Depends(actor)):
     def run(c,x):
-        if x['status']!='under_review':fail(409,'Review this case before assigning an inspection.')
+        if x['status']!='under_review':
+            latest=one(c,'SELECT kind,payload FROM results WHERE case_id=%s ORDER BY created_at DESC,id DESC LIMIT 1',(case_id,)) if x['status']=='inspected' else None
+            if not latest or latest['kind']!='inspection' or latest['payload'].get('finding')!='unable_to_access':
+                fail(409,'Review this case before assigning an inspection.')
         return new_task(c,u,x,body,'inspection')
     return case_command(case_id,body,request,u,run)
 @app.post('/api/v1/cases/{case_id}/mitigation-tasks')
@@ -285,7 +288,8 @@ def closure_request(case_id:uuid.UUID,body:Closure,request:Request,u=Depends(act
         def perform():
             x=lock_case(c,case_id,body.expected_version)
             result=one(c,'SELECT * FROM results WHERE case_id=%s ORDER BY created_at DESC,id DESC LIMIT 1',(case_id,))
-            if not result or result['actor_id']!=u['id'] or x['status'] not in ['inspected','mitigation_pending']:fail(409,'Only the actor of an accepted result can request its review.')
+            expected_kind='inspection' if x['status']=='inspected' else 'action'
+            if not result or result['actor_id']!=u['id'] or x['status'] not in ['inspected','mitigation_pending'] or result['kind']!=expected_kind:fail(409,'Only the actor of an accepted result can request its review.')
             isaction=result['kind']=='action'
             if isaction!=(body.outcome=='action_recorded'):fail(422,'Outcome must match the recorded work.')
             if not isaction and (result['payload']['finding'] not in ['not_observed_during_visit','referred','wrong_location'] or body.outcome!=result['payload']['finding']):fail(422,'This finding requires further inspection/mitigation, not this closure.')

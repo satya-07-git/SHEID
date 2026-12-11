@@ -36,7 +36,11 @@ def case_actions(user, case):
     actions = []
     if state in ('received', 'under_review'): actions.append('review')
     if state == 'under_review': actions.append('assign')
-    if state == 'inspected': actions.append('mitigation-tasks')
+    if state == 'inspected':
+        latest = (case.get('results') or [])[-1:]
+        if latest and latest[0].get('kind') == 'inspection' and (latest[0].get('payload') or {}).get('finding') == 'unable_to_access':
+            actions.append('assign')
+        actions.append('mitigation-tasks')
     if state == 'closure_review' and str(case.get('proof_actor_id')) != str(user['id']): actions.append('closure-decision')
     if state in ('closed', 'unsupported'): actions.append('reopen')
     return actions

@@ -460,3 +460,19 @@ def test_login_handles_missing_client_and_bad_origin():
  assert exc.value.status_code==401
  with admin() as d:
   d.execute('DELETE FROM login_attempts WHERE key_hash=%s',(hashlib.sha256(b'unknownunknown@shield.demo').hexdigest(),))
+
+def test_e06_closure_request_blocks_mitigation_bypass_and_unable_to_access_allows_reassign():
+ rep,rv,r,t=reviewed_assigned();ins=login('inspector');ct=login('contractor')
+ # 1. Inspector records not_observed_during_visit, reviewer assigns mitigation -> inspector cannot bypass via closure-requests.
+ i=post(ins,'/tasks/'+t['task_id']+'/inspections',{'expected_version':1,'finding':'not_observed_during_visit','visited_at':datetime.now(timezone.utc).isoformat(),'note':'Not seen during first visit.'},status=201)
+ assert rv.post('/api/v1/cases/'+r['case_id']+'/assign',json={'expected_version':i['case_version'],'assignee_id':USER['inspector']['id'],'due_at':(datetime.now(timezone.utc)+timedelta(hours=2)).isoformat(),'instructions':'Should not reassign after not_observed'},headers={'Idempotency-Key':str(uuid.uuid4())}).status_code==409
+ m=post(rv,'/cases/'+r['case_id']+'/mitigation-tasks',{'expected_version':i['case_version'],'assignee_id':USER['contractor']['id'],'due_at':(datetime.now(timezone.utc)+timedelta(hours=2)).isoformat(),'instructions':'Verify and record mitigation.','action_type':'road_cleaning_recorded'})
+ bypass=ins.post('/api/v1/cases/'+r['case_id']+'/closure-requests',json={'expected_version':m['case_version'],'outcome':'not_observed_during_visit','note':'Bypass pending mitigation'},headers={'Idempotency-Key':str(uuid.uuid4())})
+ assert bypass.status_code==409
+ # 2. Inspector records unable_to_access -> cannot close directly, but reviewer can re-assign an inspection.
+ _,rv2,r2,t2=reviewed_assigned()
+ i2=post(ins,'/tasks/'+t2['task_id']+'/inspections',{'expected_version':1,'finding':'unable_to_access','visited_at':datetime.now(timezone.utc).isoformat(),'note':'Gate locked.'},status=201)
+ assert ins.post('/api/v1/cases/'+r2['case_id']+'/closure-requests',json={'expected_version':i2['case_version'],'outcome':'not_observed_during_visit','note':'Cannot close unable_to_access'},headers={'Idempotency-Key':str(uuid.uuid4())}).status_code==422
+ assert 'assign' in rv2.get('/api/v1/cases/'+r2['case_id']).json()['data']['allowed_actions']
+ t3=post(rv2,'/cases/'+r2['case_id']+'/assign',{'expected_version':i2['case_version'],'assignee_id':USER['inspector']['id'],'due_at':(datetime.now(timezone.utc)+timedelta(hours=3)).isoformat(),'instructions':'Retry with escort.'})
+ assert t3['status']=='assigned' and t3['kind']=='inspection'
