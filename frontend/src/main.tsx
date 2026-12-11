@@ -121,30 +121,12 @@ const taskStatusLabel = (kind: string, status: string) =>
 const time = (v: string) =>
   v ? new Date(v).toLocaleString('en-IN', {dateStyle: 'medium', timeStyle: 'short'}) : 'Not available';
 
-const pathListeners = new Set<() => void>();
-let routerPath = typeof location !== 'undefined' ? location.pathname : '/';
-
-function notifyPathListeners() {
-  routerPath = location.pathname;
-  pathListeners.forEach((listener) => listener());
-}
-
-function subscribePath(listener: () => void) {
-  pathListeners.add(listener);
-  return () => {
-    pathListeners.delete(listener);
-  };
-}
-
-function useRouterPath() {
-  return React.useSyncExternalStore(subscribePath, () => routerPath, () => '/');
-}
+const PathContext = React.createContext<string>(typeof location !== 'undefined' ? location.pathname : '/');
 
 function usePath() {
   const [p, set] = useState(location.pathname);
   const current = useRef(location.pathname);
   useEffect(() => {
-    routerPath = current.current;
     const f = () => {
       if (current.current === location.pathname) return;
       if (!mayLeavePage()) {
@@ -154,7 +136,6 @@ function usePath() {
       commitLeavingPage();
       current.current = location.pathname;
       set(location.pathname);
-      notifyPathListeners();
     };
     addEventListener('popstate', f);
     return () => removeEventListener('popstate', f);
@@ -172,7 +153,7 @@ function go(path: string) {
 }
 
 function Link({to, children, className = ''}: {to: string; children: React.ReactNode; className?: string}) {
-  const currentPath = useRouterPath();
+  const currentPath = React.useContext(PathContext);
   const active =
     currentPath === to ||
     (to === '/app/reports' && currentPath.startsWith(to + '/')) ||
@@ -239,7 +220,14 @@ function focusInvalid(el: HTMLElement | null) {
 
 function App() {
   const [publicLanding,setPublicLanding]=useState<boolean|null>(null);
-  useEffect(()=>{const controller=new AbortController();fetch('/api/v1/public/config',{signal:controller.signal}).then(r=>r.json()).then(r=>setPublicLanding(Boolean(r.data?.public_landing))).catch(()=>setPublicLanding(false));return()=>controller.abort()},[]);
+  useEffect(()=>{
+    const controller=new AbortController();
+    fetch('/api/v1/public/config',{signal:controller.signal})
+      .then(r=>r.json())
+      .then(r=>{if(!controller.signal.aborted)setPublicLanding(Boolean(r.data?.public_landing))})
+      .catch(()=>{if(!controller.signal.aborted)setPublicLanding(false)});
+    return()=>controller.abort();
+  },[]);
   const path = usePath();
   useEffect(() => {
     persistDefaultLanguage();
@@ -323,19 +311,28 @@ function App() {
   }, []);
 
   useEffect(() => {
+    let active = true;
     (async () => {
       try {
         const cfg = await authConfig();
+        if (!active) return;
         const bearer = cfg.mode === 'supabase' ? await authorization().catch(() => undefined) : undefined;
+        if (!active) return;
         const authenticated = cfg.mode === 'supabase' ? Boolean(bearer) : await getSessionStatus();
+        if (!active) return;
         if (!authenticated) {
-          setUser(await cachedUser());
+          const cached = await cachedUser();
+          if (active) setUser(cached);
           return;
         }
         const u = await getSession();
+        if (!active) return;
         const cached = await cachedUser();
+        if (!active) return;
         if (await db.outbox.filter((op) => op.owner !== u.id).count()) {
+          if (!active) return;
           await post('/session/logout', {});
+          if (!active) return;
           setUser(cached);
           setNotice({
             text: 'A different actor has pending evidence on this device. Sign in as the original author.',
@@ -347,17 +344,23 @@ function App() {
           await cacheUser(u);
         }
       } catch (error) {
+        if (!active) return;
         const cached = await cachedUser();
+        if (!active) return;
         if (error instanceof ApiError && error.status === 403) {
           const denied = cached ? {...cached, memberships: []} : null;
           if (denied) await cacheUser(denied);
+          if (!active) return;
           setUser(denied);
           setNotice({text: error.message, error: true});
         } else setUser(cached);
       } finally {
-        setLoading(false);
+        if (active) setLoading(false);
       }
     })();
+    return () => {
+      active = false;
+    };
   }, []);
 
   useEffect(() => {
@@ -643,7 +646,7 @@ function App() {
       <a className="skip-link" href="#main">
         Skip to main content
       </a>
-      <div className="demo-strip">
+      <div className="demo-strip" role="region" aria-label="Demonstration notice">
         Synthetic demonstration · no live sponsor response · photos are not AQI measurements
       </div>
       <header className="app-header">
@@ -671,7 +674,7 @@ function App() {
         </div>
       </header>
       {user && (
-        <div className="scope-bar">
+        <div className="scope-bar" role="region" aria-label="Workspace scope">
           <span>{scopeSite}</span>
           <span>{user.display_name} · {[...new Set(user.memberships.map(m => roleLabels[m.role] || m.role))].join(', ')}</span>
           {(isReviewer || isAdmin) && isField && <Link to={consoleView ? (hasTasks ? '/app/tasks' : '/app/report') : isReviewer ? '/console/review' : '/console/access'}>{consoleView ? 'Open field workspace' : 'Open console workspace'}</Link>}
@@ -796,49 +799,71 @@ function AuthCallback({onLogin}: {onLogin: (u: User) => Promise<void>}) {
   const [error, setError] = useState('');
   const [invitation,setInvitation]=useState<{email:string;role:string;site_name:string;csrf_token:string}|null>(null);
   const [accepting,setAccepting]=useState(false);
+  const exchangePromise = useRef<Promise<{kind: 'invite'; preview: {email: string; role: string; site_name: string; csrf_token: string}} | {kind: 'session'; user: User}> | null>(null);
+  const mounted = useRef(false);
   useEffect(() => {
     let active = true;
-    (async () => {
-      let exchanged = false;
-      try {
-        const params=new URLSearchParams(location.search),fragment=new URLSearchParams(location.hash.slice(1));
-        const code=params.get('code');const isInvite=params.get('type')==='invite'||fragment.get('type')==='invite';
-        history.replaceState({}, '', location.pathname);
-        if (!code && !isInvite) throw new Error('The sign-in link is missing or expired. Start sign-in again in this browser.');
-        const client = await authClient();
-        if (!client) throw new Error('Hosted sign-in is not configured.');
-        let result;
-        if(code)result=await client.auth.exchangeCodeForSession(code);
-        else if(params.get('token_hash'))result=await client.auth.verifyOtp({token_hash:params.get('token_hash')!,type:'invite'});
-        else if(fragment.get('access_token')&&fragment.get('refresh_token'))result=await client.auth.setSession({access_token:fragment.get('access_token')!,refresh_token:fragment.get('refresh_token')!});
-        else if(isInvite&&(await client.auth.getSession()).data.session)result={error:null};
-        else throw new Error('This invitation link is incomplete. Ask your coordinator to send it again.');
-        if (result.error) {
-          throw new Error('This sign-in link expired or belongs to another browser. Start sign-in again.');
+    mounted.current = true;
+    if (!exchangePromise.current) {
+      const params=new URLSearchParams(location.search),fragment=new URLSearchParams(location.hash.slice(1));
+      const code=params.get('code');const isInvite=params.get('type')==='invite'||fragment.get('type')==='invite';
+      const tokenHash=params.get('token_hash');
+      const accessToken=fragment.get('access_token');
+      const refreshToken=fragment.get('refresh_token');
+      history.replaceState({}, '', location.pathname);
+      exchangePromise.current = (async () => {
+        let exchanged = false;
+        try {
+          if (!code && !isInvite) throw new Error('The sign-in link is missing or expired. Start sign-in again in this browser.');
+          const client = await authClient();
+          if (!client) throw new Error('Hosted sign-in is not configured.');
+          let result;
+          if(code)result=await client.auth.exchangeCodeForSession(code);
+          else if(tokenHash)result=await client.auth.verifyOtp({token_hash:tokenHash,type:'invite'});
+          else if(accessToken&&refreshToken)result=await client.auth.setSession({access_token:accessToken,refresh_token:refreshToken});
+          else if(isInvite&&(await client.auth.getSession()).data.session)result={error:null};
+          else throw new Error('This invitation link is incomplete. Ask your coordinator to send it again.');
+          if (result.error) {
+            throw new Error('This sign-in link expired or belongs to another browser. Start sign-in again.');
+          }
+          exchanged = true;
+          if (!mounted.current) {
+            await clearProviderSession().catch(() => {});
+            throw new Error('Sign-in was interrupted.');
+          }
+          if(isInvite){
+            const preview=(await api('/invitations/preview')).data;
+            if(!mounted.current){await clearProviderSession().catch(()=>{});throw new Error('Sign-in was interrupted.');}
+            return {kind:'invite' as const,preview};
+          }
+          let sessionUser;
+          try{sessionUser=await getSession()}catch(error){
+            if(error instanceof ApiError&&error.status===403){let preview;try{preview=(await api('/invitations/preview')).data}catch{}if(preview){return {kind:'invite' as const,preview};}}
+            throw error;
+          }
+          if (!mounted.current) {
+            await clearProviderSession().catch(() => {});
+            throw new Error('Sign-in was interrupted.');
+          }
+          return {kind:'session' as const,user:sessionUser};
+        } catch (e) {
+          if (exchanged) await clearProviderSession().catch(() => {});
+          throw e;
         }
-        exchanged = true;
-        if (!active) {
-          await clearProviderSession().catch(() => {});
-          return;
-        }
-        if(isInvite){const preview=(await api('/invitations/preview')).data;if(!active){await clearProviderSession().catch(()=>{});return;}setInvitation(preview);return;}
-        let sessionUser;
-        try{sessionUser=await getSession()}catch(error){
-          if(error instanceof ApiError&&error.status===403){let preview;try{preview=(await api('/invitations/preview')).data}catch{}if(preview){if(active)setInvitation(preview);return;}}
-          throw error;
-        }
-        if (!active) {
-          await clearProviderSession().catch(() => {});
-          return;
-        }
-        await onLogin(sessionUser);
-      } catch (e) {
-        if (exchanged) await clearProviderSession().catch(() => {});
+      })();
+    }
+    void exchangePromise.current
+      .then(async (outcome) => {
+        if (!active) return;
+        if (outcome.kind === 'invite') setInvitation(outcome.preview);
+        else await onLogin(outcome.user);
+      })
+      .catch((e) => {
         if (active) setError((e as Error).message);
-      }
-    })();
+      });
     return () => {
       active = false;
+      mounted.current = false;
     };
   }, []);
   return (
@@ -1232,7 +1257,7 @@ function Capture({user, onSaved}: {user: User; onSaved: () => void}) {
 
             <div className="location-block">
               <div>
-                <h3>{t('report.where')}</h3>
+                <h2>{t('report.where')}</h2>
                 <p>{t('report.locationFallback')}</p>
               </div>
               <button className="button" type="button" onClick={gps}>
@@ -1470,20 +1495,26 @@ function Receipt({id, user, tick, onSync}: {id: string; user: User; tick: number
   const [photoBusy, setPhotoBusy] = useState(false);
   const [refreshBusy, setRefreshBusy] = useState(false);
 
-  const load = () =>
+  const load = (isActive: () => boolean = () => true) =>
     db.drafts
       .get(id)
       .then((x) => {
+        if (!isActive()) return;
         setD(x?.owner === user.id ? x : null);
         setLoaded(true);
       })
       .catch(() => {
+        if (!isActive()) return;
         setError(t('error.storage'));
         setLoaded(true);
       });
 
   useEffect(() => {
-    void load();
+    let active = true;
+    void load(() => active);
+    return () => {
+      active = false;
+    };
   }, [id, user.id, tick]);
 
   if (!loaded) return <p>Loading own receipt…</p>;
@@ -1570,7 +1601,7 @@ function Receipt({id, user, tick, onSync}: {id: string; user: User; tick: number
                 if (!e.target.files?.length) return;
                 setPhotoBusy(true);
                 void replacePhotos(d, toFiles(e.target.files))
-                  .then(load)
+                  .then(() => load())
                   .catch((err) => setError(err.message))
                   .finally(() => setPhotoBusy(false));
               }}
@@ -1604,7 +1635,7 @@ function Receipt({id, user, tick, onSync}: {id: string; user: User; tick: number
               setRefreshBusy(true);
               setError('');
               void refreshOwn(user)
-                .then(load)
+                .then(() => load())
                 .catch((err) => setError(err.message))
                 .finally(() => setRefreshBusy(false));
             }}
@@ -1930,13 +1961,14 @@ function TaskDetail({user, id, onSaved}: {user: User; id: string; onSaved: () =>
   const unsaved = useRef(false);
   useUnsavedWork(unsaved);
 
-  const load = async () => {
+  const load = async (isActive: () => boolean = () => true) => {
     setRefreshBusy(true);
     try {
       const cache = await db.tasks.get(id).catch(() => {
-        setError(t('error.storage'));
+        if (isActive()) setError(t('error.storage'));
         return null;
       });
+      if (!isActive()) return;
       if (cache?.owner === user.id) {
         setTask(cache.data);
         if (draftLoaded.current) {
@@ -1952,6 +1984,7 @@ function TaskDetail({user, id, onSaved}: {user: User; id: string; onSaved: () =>
       }
       try {
         const fetched = (await api('/tasks/' + id)).data;
+        if (!isActive()) return;
         setTask(fetched);
         if (draftLoaded.current) {
           if (draftBaseVersion.current !== null && draftBaseVersion.current !== fetched.version) {
@@ -1970,21 +2003,24 @@ function TaskDetail({user, id, onSaved}: {user: User; id: string; onSaved: () =>
           refreshed_at: new Date().toISOString(),
         });
       } catch (e) {
+        if (!isActive()) return;
         if (e instanceof ApiError && [403, 404].includes(e.status)) {
           setTask(null);
           await db.tasks.delete(id).catch(() => {});
         }
-        setError((e as Error).message);
+        if (isActive()) setError((e as Error).message);
       }
     } finally {
-      setRefreshBusy(false);
+      if (isActive()) setRefreshBusy(false);
     }
   };
 
   useEffect(() => {
-    void load();
+    let active = true;
+    void load(() => active);
     readMeta('taskwork:' + user.id + ':' + id)
       .then((d) => {
+        if (!active) return;
         if (d) {
           setForm(d.form);
           setFiles(d.files);
@@ -2001,10 +2037,14 @@ function TaskDetail({user, id, onSaved}: {user: User; id: string; onSaved: () =>
         setLoaded(true);
       })
       .catch(() => {
+        if (!active) return;
         setError(t('error.storage'));
         draftLoaded.current = true;
         setLoaded(true);
       });
+    return () => {
+      active = false;
+    };
   }, [id, user.id]);
 
   useEffect(() => {
@@ -2344,6 +2384,9 @@ function Queue({user, onSiteChange}: {user: User; onSiteChange?: (name: string) 
 
   useEffect(() => {
     void load();
+    return () => {
+      sequence.current += 1;
+    };
   }, [site, status, from, to,priorityEnabled]);
 
   return (

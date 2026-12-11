@@ -33,7 +33,7 @@ export async function getSession():Promise<User>{
 }
 
 export function validMediaBytesURL(id:string,url:unknown):url is string{
- return typeof url==='string'&&url.startsWith('/api/v1/media/'+id+'/bytes?');
+ return typeof id==='string'&&id.length>0&&!/[/?#]/.test(id)&&typeof url==='string'&&url.startsWith('/api/v1/media/'+id+'/bytes?');
 }
 
 /** Preserve original bytes while keeping every HTTPS response below function limits. */
