@@ -817,11 +817,9 @@ function AuthCallback({onLogin}: {onLogin: (u: User) => Promise<void>}) {
     let active = true;
     mounted.current = true;
     if (!exchangePromise.current) {
-      const params=new URLSearchParams(location.search),fragment=new URLSearchParams(location.hash.slice(1));
-      const code=params.get('code');const isInvite=params.get('type')==='invite'||fragment.get('type')==='invite';
+      const params=new URLSearchParams(location.search);
+      const code=params.get('code');const isInvite=params.get('type')==='invite';
       const tokenHash=params.get('token_hash');
-      const accessToken=fragment.get('access_token');
-      const refreshToken=fragment.get('refresh_token');
       history.replaceState({}, '', location.pathname);
       exchangePromise.current = (async () => {
         let exchanged = false;
@@ -832,7 +830,6 @@ function AuthCallback({onLogin}: {onLogin: (u: User) => Promise<void>}) {
           let result;
           if(code)result=await client.auth.exchangeCodeForSession(code);
           else if(tokenHash)result=await client.auth.verifyOtp({token_hash:tokenHash,type:'invite'});
-          else if(accessToken&&refreshToken)result=await client.auth.setSession({access_token:accessToken,refresh_token:refreshToken});
           else if(isInvite&&(await client.auth.getSession()).data.session)result={error:null};
           else throw new Error('This invitation link is incomplete. Ask your coordinator to send it again.');
           if (result.error) {

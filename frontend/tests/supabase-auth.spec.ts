@@ -210,3 +210,21 @@ test('Verified pending recipient explicitly accepts an invitation before role ro
  await expect(page.getByRole('heading',{name:'Accept site invitation',exact:true})).toBeVisible();expect(accepted).toBe(false);await expect(page.getByText('invited@example.test',{exact:true})).toBeVisible();
  await page.getByRole('button',{name:'Accept invitation and continue'}).click();await expect(page).toHaveURL('/app/tasks');expect(accepted).toBe(true);await expect(page.getByRole('link',{name:'Report',exact:true})).toHaveCount(0);
 });
+
+test('Auth callback rejects fragment access_token/refresh_token links and stores no session',async({page})=>{
+ const calls=await stubProvider(page,{assigned:false});
+ let previewCalled=false;
+ await page.route('**/api/v1/invitations/preview',route=>{previewCalled=true;return route.fulfill({status:401,json:{detail:'Unauthorized'}});});
+ for (const url of [
+  '/auth/callback#type=invite&access_token=x&refresh_token=y',
+  '/auth/callback?type=invite#access_token=x&refresh_token=y',
+ ]){
+  await page.goto(url);
+  await expect(page.getByRole('heading',{name:'Sign-in needs attention',exact:true})).toBeVisible();
+  await expect(page.getByRole('alert')).toBeVisible();
+  expect(previewCalled).toBe(false);
+  expect(calls.filter(call=>call.url.includes('/_provider/auth/v1/'))).toHaveLength(0);
+  const stored=await page.evaluate(()=>Object.keys(localStorage).filter(k=>k.includes('auth-token')).map(k=>localStorage.getItem(k)));
+  expect(stored).toEqual([]);
+ }
+});
