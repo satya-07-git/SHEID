@@ -1034,6 +1034,7 @@ function Capture({user, onSaved}: {user: User; onSaved: () => void}) {
     })();
     return () => {
       cancelled = true;
+      gpsGen.current += 1;
     };
   }, [user.id]);
 
@@ -1834,26 +1835,34 @@ function Tasks({user, tick}: {user: User; tick: number}) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
+  const loadCachedTasks = async (isActive: () => boolean = () => true) => {
+    try {
+      const cached = await db.tasks.where('owner').equals(user.id).toArray();
+      if (isActive()) setItems(cached);
+    } catch {
+      if (isActive()) setError(t('error.storage'));
+    }
+  };
+
   useEffect(() => {
     let active = true;
-    const load = async () => {
-      try {
-        const cached = await db.tasks.where('owner').equals(user.id).toArray();
-        if (active) setItems(cached);
-      } catch {
-        if (active) setError(t('error.storage'));
-      }
+    void loadCachedTasks(() => active);
+    return () => {
+      active = false;
     };
-    void load();
+  }, [user.id, tick]);
+
+  useEffect(() => {
+    let active = true;
     prepare(user)
-      .then(load)
+      .then(() => loadCachedTasks(() => active))
       .catch((e) => {
         if (active) setError(e.message);
       });
     return () => {
       active = false;
     };
-  }, [user.id, tick]);
+  }, [user.id]);
 
   const refresh = async () => {
     setBusy(true);
@@ -1958,8 +1967,18 @@ function TaskDetail({user, id, onSaved}: {user: User; id: string; onSaved: () =>
   const exceptionRef = useRef<HTMLTextAreaElement>(null);
   const draftBaseVersion = useRef<number | null>(null);
   const draftLoaded = useRef(false);
+  const dirty = useRef(false);
   const unsaved = useRef(false);
   useUnsavedWork(unsaved);
+
+  const updateForm = (next: typeof form) => {
+    dirty.current = true;
+    setForm(next);
+  };
+  const updateFiles = (next: LocalFile[]) => {
+    dirty.current = true;
+    setFiles(next);
+  };
 
   const load = async (isActive: () => boolean = () => true) => {
     setRefreshBusy(true);
@@ -2017,6 +2036,10 @@ function TaskDetail({user, id, onSaved}: {user: User; id: string; onSaved: () =>
 
   useEffect(() => {
     let active = true;
+    dirty.current = false;
+    draftLoaded.current = false;
+    draftBaseVersion.current = null;
+    setLoaded(false);
     void load(() => active);
     readMeta('taskwork:' + user.id + ':' + id)
       .then((d) => {
@@ -2060,7 +2083,7 @@ function TaskDetail({user, id, onSaved}: {user: User; id: string; onSaved: () =>
   }, [loaded, task?.version]);
 
   useEffect(() => {
-    if (!loaded) return;
+    if (!loaded || !dirty.current) return;
     let active = true;
     unsaved.current = true;
     const timer = setTimeout(
@@ -2131,6 +2154,7 @@ function TaskDetail({user, id, onSaved}: {user: User; id: string; onSaved: () =>
           }
         : null;
       await queueResult(user, task, payload, files, closure);
+      dirty.current = false;
       unsaved.current = false;
       onSaved();
       go('/app/sync');
@@ -2205,7 +2229,7 @@ function TaskDetail({user, id, onSaved}: {user: User; id: string; onSaved: () =>
             Visit finding
             <select
               value={form.finding}
-              onChange={(e) => setForm({...form, finding: e.target.value})}
+              onChange={(e) => updateForm({...form, finding: e.target.value})}
             >
               {[
                 'visible_dust_observed',
@@ -2239,7 +2263,7 @@ function TaskDetail({user, id, onSaved}: {user: User; id: string; onSaved: () =>
             aria-describedby={fieldErrors.at ? 'task-time-error' : undefined}
             onChange={(e) => {
               if (fieldErrors.at) setFieldErrors((prev) => ({...prev, at: undefined}));
-              setForm({...form, at: e.target.value});
+              updateForm({...form, at: e.target.value});
             }}
           />
           <FieldError id="task-time-error" message={fieldErrors.at} />
@@ -2262,13 +2286,13 @@ function TaskDetail({user, id, onSaved}: {user: User; id: string; onSaved: () =>
             aria-describedby={fieldErrors.note ? 'task-note-error' : undefined}
             onChange={(e) => {
               if (fieldErrors.note) setFieldErrors((prev) => ({...prev, note: undefined}));
-              setForm({...form, note: e.target.value});
+              updateForm({...form, note: e.target.value});
             }}
           />
           <FieldError id="task-note-error" message={fieldErrors.note} />
         </div>
 
-        <Photos files={files} onChange={setFiles} />
+        <Photos files={files} onChange={updateFiles} />
 
         <label>
           Evidence photos{' '}
@@ -2283,7 +2307,7 @@ function TaskDetail({user, id, onSaved}: {user: User; id: string; onSaved: () =>
               try {
                 const next = [...files, ...toFiles(e.target.files)];
                 validatePhotos(next);
-                setFiles(next);
+                updateFiles(next);
                 setError('');
                 if (fieldErrors.exception) setFieldErrors((prev) => ({...prev, exception: undefined}));
               } catch (err) {
@@ -2309,7 +2333,7 @@ function TaskDetail({user, id, onSaved}: {user: User; id: string; onSaved: () =>
               aria-describedby={fieldErrors.exception ? 'task-exception-error' : undefined}
               onChange={(e) => {
                 if (fieldErrors.exception) setFieldErrors((prev) => ({...prev, exception: undefined}));
-                setForm({...form, exception: e.target.value});
+                updateForm({...form, exception: e.target.value});
               }}
             />
             <FieldError id="task-exception-error" message={fieldErrors.exception} />
