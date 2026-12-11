@@ -462,11 +462,18 @@ function App() {
     if (!mayLeavePage()) return;
     signingOut.current = true;
     try {
-      try {
-        await post('/session/logout', {});
-      } catch (e) {
-        if (!(e instanceof ApiError && e.status === 401)) throw e;
+      let localOnly = false;
+      if (!navigator.onLine) {
+        localOnly = true;
         await clearProviderSession().catch(() => {});
+      } else {
+        try {
+          await post('/session/logout', {});
+        } catch (e) {
+          if (!(e instanceof ApiError && (e.status === 401 || e.status === 0 || e.status === 403 || e.status >= 500))) throw e;
+          localOnly = e.status !== 401;
+          await clearProviderSession().catch(() => {});
+        }
       }
       if (user && (await db.outbox.where('owner').equals(user.id).count())) {
         setNotice({
@@ -482,6 +489,11 @@ function App() {
       setUser(null);
       setSyncNotice('');
       setActiveSiteName('');
+      setNotice(
+        localOnly
+          ? {text: 'Signed out on this device. Any server session will expire on its own.', error: false}
+          : null,
+      );
       go('/login');
     } catch (e) {
       setNotice({text: (e as Error).message, error: true});

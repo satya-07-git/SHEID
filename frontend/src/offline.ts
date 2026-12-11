@@ -4,7 +4,9 @@ import {t} from './i18n';
 import {can, sitesFor, mayRecordTask} from './permissions';
 export type LocalFile={id:string;blob:Blob;name:string;mime:string;state?:string;media_id?:string;error?:string};
 export type Draft={id:string;owner:string;site_id:string;category:string;config_revision?:number;category_options?:{code:string;label:string}[];observed_at:string;landmark_text:string;description:string;location?:{longitude:number;latitude:number;accuracy_m:number;source:string};files:LocalFile[];state:string;created_at:string;refreshed_at?:string;receipt?:any;server?:any};
-export type Op={id:string;owner:string;kind:'report'|'result';aggregate:string;payload:any;files:LocalFile[];state:string;attempts:number;next_at:number;created_at:string;error?:string;last_status?:number;report_id?:string;task_id?:string;result?:any;closure?:any;closure_id?:string};
+export type Op={id:string;owner:string;kind:'report'|'result';aggregate:string;payload:any;files:LocalFile[];state:string;attempts:number;next_at:number;created_at:string;first_failed_at?:number;error?:string;last_status?:number;report_id?:string;task_id?:string;result?:any;closure?:any;closure_id?:string};
+export const MAX_OUTBOX_ATTEMPTS=10;
+export const MAX_OUTBOX_RETRY_MS=24*3600000;
 class FieldDB extends Dexie{
  meta!:Table<{key:string;value:any},string>;drafts!:Table<Draft,string>;outbox!:Table<Op,string>;tasks!:Table<{id:string;owner:string;data:any;refreshed_at:string},string>;
  constructor(){super('shield-field-v1');this.version(1).stores({meta:'key',drafts:'id,owner,state',outbox:'id,owner,aggregate,state',tasks:'id,owner'})}
@@ -63,7 +65,7 @@ export async function queueReport(draft:Draft){
   if(old&&old.state!=='draft')throw new Error(t('error.alreadySaved'));
   await db.drafts.put({...draft,state:old?.receipt?'received':'queued'});
   if(!op)await db.outbox.put({id:draft.id,owner:draft.owner,aggregate:draft.id,kind:'report',payload:reportPayload(draft),files:[],state:'queued',attempts:0,next_at:0,created_at:draft.created_at});
-  else await db.outbox.update(op.id,{state:'queued',next_at:0,error:undefined});
+  else await db.outbox.update(op.id,{state:'queued',next_at:0,error:undefined,attempts:0,first_failed_at:undefined});
   await db.meta.delete('working:'+draft.owner);
  });
 }
@@ -151,15 +153,29 @@ async function sendQueued(owner:string,manual:boolean){
      const result=(await post('/tasks/'+op.task_id+(isAction?'/actions':'/inspections'),{...op.payload,evidence_media_ids:ids},op.id)).data;
      op.result=result;await db.outbox.update(op.id,{result});emit();
     }
-    if(op.closure)await post('/cases/'+op.result.case_id+'/closure-requests',{...op.closure,expected_version:op.result.case_version,evidence_media_ids:op.files.filter(f=>f.state==='ready').map(f=>f.media_id)},op.closure_id);
+    if(op.closure){
+     if(!op.result?.case_id||op.result?.case_version===undefined)throw new TypeError('Saved task result is missing case metadata.');
+     await post('/cases/'+op.result.case_id+'/closure-requests',{...op.closure,expected_version:op.result.case_version,evidence_media_ids:op.files.filter(f=>f.state==='ready').map(f=>f.media_id)},op.closure_id);
+    }
    }
    await db.transaction('rw',db.outbox,db.meta,async()=>{await db.outbox.delete(op.id);await putMeta('last-sync:'+owner,new Date().toISOString())});
   }catch(err){
-   const e=err as ApiError;
-   if(e.status===401){await pauseForSignIn(owner,e.message);throw e}
-   const permanent=[403,409,413,415,422].includes(e.status);
-   await db.outbox.update(op.id,{state:permanent?'blocked':'queued',last_status:e.status,attempts:op.attempts+1,next_at:Date.now()+Math.min(300000,2000*2**Math.min(op.attempts,8)+Math.random()*1000),error:(op.result?'Result recorded; review request pending. ':'')+e.message});emit();
-   if(e.status===403)break;
+   const prefix=op.result?'Result recorded; review request pending. ':'';
+   if(!(err instanceof ApiError)){
+    const raw=err instanceof Error?(err.message||err.name):String(err||'Local sync error');
+    await db.outbox.update(op.id,{state:'blocked',last_status:undefined,attempts:op.attempts+1,first_failed_at:op.first_failed_at??Date.now(),next_at:0,error:prefix+raw});emit();
+    continue;
+   }
+   if(err.status===401){await pauseForSignIn(owner,err.message);throw err}
+   const permanent=err.status>=400&&err.status<500&&err.status!==408&&err.status!==429;
+   const now=Date.now();
+   const firstFailedAt=op.first_failed_at??(op.attempts>0?Date.parse(op.created_at)||now:now);
+   const nextAttempts=op.attempts+1;
+   const retryExpired=!permanent&&(nextAttempts>=MAX_OUTBOX_ATTEMPTS||now-firstFailedAt>=MAX_OUTBOX_RETRY_MS);
+   const blocked=permanent||retryExpired;
+   const reason=retryExpired?(nextAttempts>=MAX_OUTBOX_ATTEMPTS?`Needs attention: automatic sync stopped after ${nextAttempts} failed attempts. `:'Needs attention: automatic sync timed out after 24 hours of failed retries. ')+err.message:err.message;
+   await db.outbox.update(op.id,{state:blocked?'blocked':'queued',last_status:err.status,attempts:nextAttempts,first_failed_at:firstFailedAt,next_at:blocked?0:now+Math.min(300000,2000*2**Math.min(op.attempts,8)+Math.random()*1000),error:prefix+reason});emit();
+   if(err.status===403)break;
   }
  }
  await refreshOwn(u);
@@ -208,7 +224,7 @@ export async function replacePhotos(draft:Draft,files:LocalFile[]){
   const photos=[...current.files.filter(f=>!['rejected','expired'].includes(f.state||'')),...files];validatePhotos(photos);
   await db.drafts.update(current.id,{files:photos});
   const op=await db.outbox.get(current.id);
-  if(op)await db.outbox.update(op.id,{state:'queued',next_at:0,error:undefined});
+  if(op)await db.outbox.update(op.id,{state:'queued',next_at:0,error:undefined,attempts:0,first_failed_at:undefined});
   else await db.outbox.put({id:current.id,owner:current.owner,aggregate:current.id,kind:'report',payload:{},files:[],state:'queued',attempts:0,next_at:0,created_at:current.created_at});
  }));emit();
 }
@@ -218,7 +234,7 @@ export async function replaceResultPhotos(owner:string,id:string,files:LocalFile
   if(!op||op.owner!==owner||op.kind!=='result'||op.result||op.state!=='blocked'||!op.files.some(f=>['rejected','expired'].includes(f.state||'')))throw new Error('Only rejected or expired proof awaiting its first accepted result can be replaced.');
   const photos=[...op.files.filter(f=>!['rejected','expired'].includes(f.state||'')),...files];validatePhotos(photos);
   if(!photos.length&&!op.closure?.exception_reason?.trim())throw new Error('Provide replacement proof or retain the saved exception reason.');
-  await db.outbox.update(id,{files:photos,state:'queued',next_at:0,error:undefined});
+  await db.outbox.update(id,{files:photos,state:'queued',next_at:0,error:undefined,attempts:0,first_failed_at:undefined});
  }));emit();
 }
 export async function reconcileTaskIntent(owner:string,id:string){

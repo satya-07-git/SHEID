@@ -50,7 +50,24 @@ export async function authorization():Promise<string|undefined> {
   if(error)throw new Error('Sign-in could not be refreshed. Your saved work is retained.');
   return data.session?'Bearer '+data.session.access_token:undefined;
 }
+function clearStoredProviderTokens() {
+  try {
+    for (const key of Object.keys(localStorage)) {
+      if (key.startsWith('sb-') && key.includes('-auth-token')) localStorage.removeItem(key);
+    }
+  } catch {
+    // Ignore storage access errors when clearing local provider tokens.
+  }
+}
+
 export async function clearProviderSession() {
-  const client=await authClient();
-  if(client){const {error}=await client.auth.signOut({scope:'local'});if(error)throw new Error('Could not clear provider sign-in. Retry while connected.');}
+  let client:SupabaseClient|null=null;
+  try{client=await authClient()}catch{clearStoredProviderTokens();return}
+  if(!client)return;
+  if(navigator.onLine){
+    const {error}=await client.auth.signOut({scope:'global'}).catch(()=>({error:new Error('Global sign-out failed.')}));
+    if(!error)return;
+  }
+  await client.auth.signOut({scope:'local'}).catch(()=>undefined);
+  clearStoredProviderTokens();
 }
