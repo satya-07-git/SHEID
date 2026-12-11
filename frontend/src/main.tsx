@@ -533,7 +533,7 @@ function App() {
   const canReport = can(user, 'report.create');
   const hasTasks = can(user, 'task.assigned');
   const isAdmin = can(user, 'access.manage');
-  const canSettings = can(user,'settings.read');
+  const canSettings = can(user, 'settings.read') || can(user, 'settings.approve');
 
   if (loading) {
     return (
@@ -593,7 +593,7 @@ function App() {
         }}
       />
     );
-  } else if (!isField && !isReviewer && !isAdmin) {
+  } else if (!isField && !isReviewer && !isAdmin && !canSettings) {
     content = (
       <div className="reading">
         <Heading
@@ -645,7 +645,7 @@ function App() {
     );
   }
 
-  const consoleView = Boolean((isReviewer || isAdmin) && path.startsWith('/console'));
+  const consoleView = Boolean((isReviewer || isAdmin || canSettings) && path.startsWith('/console'));
   const fieldShell = Boolean(user && isField && !consoleView && path !== '/login');
   const operationalMembership =
     user?.memberships.find((m) => m.role !== 'tenant_admin') || user?.memberships[0];
@@ -689,7 +689,7 @@ function App() {
         <div className="scope-bar" role="region" aria-label="Workspace scope">
           <span>{scopeSite}</span>
           <span>{user.display_name} · {[...new Set(user.memberships.map(m => roleLabels[m.role] || m.role))].join(', ')}</span>
-          {(isReviewer || isAdmin) && isField && <Link to={consoleView ? (hasTasks ? '/app/tasks' : '/app/report') : isReviewer ? '/console/review' : '/console/access'}>{consoleView ? 'Open field workspace' : 'Open console workspace'}</Link>}
+          {(isReviewer || isAdmin || canSettings) && isField && <Link to={consoleView ? (hasTasks ? '/app/tasks' : '/app/report') : isReviewer ? '/console/review' : isAdmin ? '/console/access' : '/console/settings'}>{consoleView ? 'Open field workspace' : 'Open console workspace'}</Link>}
         </div>
       )}
       {consoleView && (
