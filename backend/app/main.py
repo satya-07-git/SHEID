@@ -32,13 +32,13 @@ def envelope(x,request=None):return {'data':safe(x),'request_id':request.state.r
 async def security(request,call_next):
     request.state.request_id=ident()
     response=await call_next(request)
-    response.headers.update({'X-Request-ID':request.state.request_id,'X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY'})
+    response.headers.update({'X-Request-ID':request.state.request_id,'X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY','Permissions-Policy':'camera=(self), geolocation=(self), microphone=(self)'})
     if PRODUCTION:response.headers['Strict-Transport-Security']='max-age=31536000'
     if request.url.path.startswith('/api/'):response.headers['Cache-Control']='no-store'
     if getattr(request.state,'supabase_token',None) and response.status_code<400 and request.url.path!='/api/v1/session/logout':
         response.set_cookie('shield_supabase_session',request.state.supabase_token,httponly=True,secure=not LOCAL,samesite='strict',max_age=max(0,request.state.supabase_expires-int(time.time())),path='/')
     if request.url.path not in ['/docs','/redoc']:
-        response.headers['Content-Security-Policy']=f"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; connect-src 'self' {supabase_auth.SUPABASE_URL if supabase_auth.AUTH_MODE=='supabase' else ''}; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+        response.headers['Content-Security-Policy']=f"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob: data: https://tile.openstreetmap.org https://*.tile.openstreetmap.org; connect-src 'self' {supabase_auth.SUPABASE_URL if supabase_auth.AUTH_MODE=='supabase' else ''}; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
     print(json.dumps({'request_id':request.state.request_id,'method':request.method,'path':request.url.path,'status':response.status_code}),flush=True)
     return response
 @app.exception_handler(HTTPException)

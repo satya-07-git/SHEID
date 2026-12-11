@@ -261,6 +261,12 @@ def test_auth_rejects_expired_unverified_or_wrong_issuer(configured,monkeypatch)
     with pytest.raises(HTTPException) as exc:supabase_auth.verified_identity(token(uid,sid))
     assert exc.value.status_code==401
 
+def test_auth_handles_null_factors_in_user_payload(configured,monkeypatch):
+    uid,sid=uuid.uuid4(),uuid.uuid4()
+    monkeypatch.setattr(supabase_auth.HTTP_CLIENT,'get',lambda *a,**kw:httpx.Response(200,json={'id':str(uid),'email':'user@example.test','email_confirmed_at':'2026-12-04T00:00:00Z','factors':None}))
+    identity=supabase_auth.verified_identity(token(uid,sid))
+    assert identity['mfa_enrolled'] is False
+
 @pytest.mark.parametrize('status,code,expected',[(200,None,True),(404,'NoSuchKey',False),(404,None,False),(404,'NoSuchBucket',None),(403,'InvalidJWT',None),(503,None,None)])
 def test_storage_exists_distinguishes_missing_object_from_access_failure(status,code,expected):
     def handle(request):
