@@ -3124,8 +3124,41 @@ function ReopenForm({
   );
 }
 
+class RootErrorBoundary extends React.Component<{children: React.ReactNode}, {hasError: boolean}> {
+  constructor(props: {children: React.ReactNode}) {
+    super(props);
+    this.state = {hasError: false};
+  }
+  static getDerivedStateFromError() {
+    return {hasError: true};
+  }
+  componentDidCatch(error: unknown) {
+    console.error('SHIELD UI error:', error);
+  }
+  render() {
+    if (this.state.hasError) {
+      return (
+        <main className="reading">
+          <h1>Something went wrong</h1>
+          <p>Your saved local observations remain on this device. Reload the page to continue.</p>
+          <button type="button" className="button" onClick={() => location.reload()}>
+            Reload SHIELD
+          </button>
+        </main>
+      );
+    }
+    return this.props.children;
+  }
+}
+
+window.addEventListener('unhandledrejection', (event) => {
+  console.error('Unhandled async error:', event.reason);
+});
+
 createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
-    <App />
+    <RootErrorBoundary>
+      <App />
+    </RootErrorBoundary>
   </React.StrictMode>,
 );
