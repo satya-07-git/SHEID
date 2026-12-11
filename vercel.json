@@ -11,7 +11,6 @@
     {"source":"/auth/:path*","destination":"/index.html"},
     {"source":"/account/:path*","destination":"/index.html"},
     {"source":"/console/:path*","destination":"/index.html"},
-    {"source":"/field/:path*","destination":"/index.html"},
     {"source":"/app/:path*","destination":"/index.html"},
     {"source":"/dashboard","destination":"/index.html"},
     {"source":"/about","destination":"/index.html"},

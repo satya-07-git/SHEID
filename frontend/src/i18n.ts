@@ -55,4 +55,6 @@ export const english={
 } as const;
 export type MessageKey=keyof typeof english;
 export function t(key:MessageKey):string{return english[key]||'Text unavailable. Use the tested English interface.'}
-try{localStorage.setItem('shield-language','en')}catch{/* English remains available when preference storage is unavailable. */}
+export function persistDefaultLanguage():void{
+ try{localStorage.setItem('shield-language','en')}catch{/* English remains available when preference storage is unavailable. */}
+}

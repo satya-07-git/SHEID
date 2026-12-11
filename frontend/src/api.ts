@@ -32,12 +32,16 @@ export async function getSession():Promise<User>{
  setCsrf(r.data.csrf_token);return r.data;
 }
 
+export function validMediaBytesURL(id:string,url:unknown):url is string{
+ return typeof url==='string'&&url.startsWith('/api/v1/media/'+id+'/bytes?');
+}
+
 /** Preserve original bytes while keeping every HTTPS response below function limits. */
 export async function originalPhotoURL(id:string):Promise<string>{
  const info=(await api('/media/'+id+'/download?variant=original')).data;
  const size=info.size_bytes,chunk=info.download_chunk_bytes;
  if(!Number.isInteger(size)||size<1||size>5*1024*1024||!Number.isInteger(chunk)||chunk<1||chunk>3*1024*1024)throw new ApiError(0,'Invalid photo download instructions.');
- if(typeof info.url!=='string'||!info.url.startsWith('/api/v1/media/'+id+'/bytes?'))throw new ApiError(0,'Invalid private photo URL.');
+ if(!validMediaBytesURL(id,info.url))throw new ApiError(0,'Invalid private photo URL.');
  if(size<=chunk)return info.url;
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),60000);
  try{

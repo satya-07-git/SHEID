@@ -17,9 +17,9 @@ import {
   RefreshCw,
   Shield,
 } from 'lucide-react';
-import {ApiError, api, getSession, getSessionStatus, originalPhotoURL, post, type User, setCsrf} from './api';
+import {ApiError, api, getSession, getSessionStatus, originalPhotoURL, post, type User, setCsrf, validMediaBytesURL} from './api';
 import {authClient, authConfig, authorization, clearProviderSession} from './auth';
-import {t} from './i18n';
+import {persistDefaultLanguage, t} from './i18n';
 import {Login} from './login';
 import {AccountSecurity} from './account-security';
 import {can, defaultRoute, sitesFor, roleLabels, mayRecordTask} from './permissions';
@@ -121,10 +121,30 @@ const taskStatusLabel = (kind: string, status: string) =>
 const time = (v: string) =>
   v ? new Date(v).toLocaleString('en-IN', {dateStyle: 'medium', timeStyle: 'short'}) : 'Not available';
 
+const pathListeners = new Set<() => void>();
+let routerPath = typeof location !== 'undefined' ? location.pathname : '/';
+
+function notifyPathListeners() {
+  routerPath = location.pathname;
+  pathListeners.forEach((listener) => listener());
+}
+
+function subscribePath(listener: () => void) {
+  pathListeners.add(listener);
+  return () => {
+    pathListeners.delete(listener);
+  };
+}
+
+function useRouterPath() {
+  return React.useSyncExternalStore(subscribePath, () => routerPath, () => '/');
+}
+
 function usePath() {
   const [p, set] = useState(location.pathname);
   const current = useRef(location.pathname);
   useEffect(() => {
+    routerPath = current.current;
     const f = () => {
       if (current.current === location.pathname) return;
       if (!mayLeavePage()) {
@@ -134,6 +154,7 @@ function usePath() {
       commitLeavingPage();
       current.current = location.pathname;
       set(location.pathname);
+      notifyPathListeners();
     };
     addEventListener('popstate', f);
     return () => removeEventListener('popstate', f);
@@ -151,11 +172,12 @@ function go(path: string) {
 }
 
 function Link({to, children, className = ''}: {to: string; children: React.ReactNode; className?: string}) {
+  const currentPath = useRouterPath();
   const active =
-    location.pathname === to ||
-    (to === '/app/reports' && location.pathname.startsWith(to + '/')) ||
-    (to === '/app/tasks' && location.pathname.startsWith(to + '/')) ||
-    (to === '/console/review' && location.pathname.startsWith('/console/cases/'));
+    currentPath === to ||
+    (to === '/app/reports' && currentPath.startsWith(to + '/')) ||
+    (to === '/app/tasks' && currentPath.startsWith(to + '/')) ||
+    (to === '/console/review' && currentPath.startsWith('/console/cases/'));
   return (
     <a
       href={to}
@@ -219,6 +241,10 @@ function App() {
   const [publicLanding,setPublicLanding]=useState<boolean|null>(null);
   useEffect(()=>{const controller=new AbortController();fetch('/api/v1/public/config',{signal:controller.signal}).then(r=>r.json()).then(r=>setPublicLanding(Boolean(r.data?.public_landing))).catch(()=>setPublicLanding(false));return()=>controller.abort()},[]);
   const path = usePath();
+  useEffect(() => {
+    persistDefaultLanguage();
+    if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+  }, []);
   const [user, setUser] = useState<User | null>(null);
   const authGen = useRef(0);
   const activeUserRef = useRef<User | null>(null);
@@ -612,6 +638,7 @@ function App() {
   const showFooter = publicPage || (!user && path !== '/login');
 
   return (
+    <PathContext.Provider value={path}>
     <div className={consoleView ? 'layout console' : fieldShell ? 'layout field-shell' : 'layout'}>
       <a className="skip-link" href="#main">
         Skip to main content
@@ -745,6 +772,7 @@ function App() {
         </footer>
       )}
     </div>
+    </PathContext.Provider>
   );
 }
 
@@ -1356,17 +1384,25 @@ function OwnList({user, tick}: {user: User; tick: number}) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
-  const load = () =>
+  const load = (isActive: () => boolean = () => true) =>
     db.drafts
       .where('owner')
       .equals(user.id)
       .reverse()
       .sortBy('created_at')
-      .then(setItems)
-      .catch(() => setError(t('error.storage')));
+      .then((rows) => {
+        if (isActive()) setItems(rows);
+      })
+      .catch(() => {
+        if (isActive()) setError(t('error.storage'));
+      });
 
   useEffect(() => {
-    void load();
+    let active = true;
+    void load(() => active);
+    return () => {
+      active = false;
+    };
   }, [user.id, tick]);
 
   const refresh = async () => {
@@ -1623,8 +1659,16 @@ function Sync({
   const [photoBusy, setPhotoBusy] = useState(false);
 
   useEffect(() => {
-    void db.outbox.where('owner').equals(user.id).toArray().then(setItems);
-    void readMeta('last-sync:' + user.id).then(setLast);
+    let active = true;
+    void db.outbox.where('owner').equals(user.id).toArray().then((rows) => {
+      if (active) setItems(rows);
+    });
+    void readMeta('last-sync:' + user.id).then((val) => {
+      if (active) setLast(val);
+    });
+    return () => {
+      active = false;
+    };
   }, [tick, user.id]);
 
   return (
@@ -2432,7 +2476,14 @@ function RemoteImage({id}: {id: string}) {
     let active=true;activeId.current=id;
     setUrl('');setOriginal('');setError('');
     api('/media/' + id + '/download')
-      .then((r) => {if(active)setUrl(r.data.url)})
+      .then((r) => {
+        if (!active) return;
+        if (!validMediaBytesURL(id, r.data?.url)) {
+          setError('Invalid private photo URL.');
+          return;
+        }
+        setUrl(r.data.url);
+      })
       .catch((e) => {if(active)setError(e.message)});
     return ()=>{active=false;activeId.current=''};
   }, [id]);
@@ -2997,5 +3048,8 @@ function ReopenForm({
   );
 }
 
-createRoot(document.getElementById('root')!).render(<App />);
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+createRoot(document.getElementById('root')!).render(
+  <React.StrictMode>
+    <App />
+  </React.StrictMode>,
+);

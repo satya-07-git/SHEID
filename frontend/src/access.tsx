@@ -36,6 +36,8 @@ export function AccessWorkspace({user, settings, onSiteChange}: {user: User; set
   const [busy, setBusy] = useState(false);
   const [revision, setRevision] = useState(0);
   const requestRef = useRef<{body: string; key: string} | null>(null);
+  const onSiteChangeRef = useRef(onSiteChange);
+  onSiteChangeRef.current = onSiteChange;
   const account = data?.users.find(u => u.id === target);
   const existing = account?.memberships.find(m => m.role === role);
 
@@ -45,11 +47,11 @@ export function AccessWorkspace({user, settings, onSiteChange}: {user: User; set
     const params = new URLSearchParams({site_id: site, q: search});
     if (cursor) params.set('cursor', cursor);
     api<{data: Directory; next_cursor: string | null}>((settings?'/access/policy?':'/access?') + params, {signal: controller.signal})
-      .then(r => {if (!controller.signal.aborted) {setData(r.data); setNext(r.next_cursor || ''); onSiteChange(r.data.site.name)}})
+      .then(r => {if (!controller.signal.aborted) {setData(r.data); setNext(r.next_cursor || ''); onSiteChangeRef.current(r.data.site.name)}})
       .catch(e => {if (!controller.signal.aborted) setError(e.message)})
       .finally(() => {if (!controller.signal.aborted) setLoading(false)});
     return () => controller.abort();
-  }, [site, search, cursor, revision, onSiteChange, settings]);
+  }, [site, search, cursor, revision, settings]);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
