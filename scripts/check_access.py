@@ -43,7 +43,7 @@ def check_suite(suite, port):
         with psycopg.connect(source_admin, autocommit=True) as connection:
             connection.execute(sql.SQL('CREATE DATABASE {}').format(sql.Identifier(name)))
         try:
-            subprocess.run([sys.executable, 'scripts/setup.py'], cwd=ROOT, env=environment, check=True)
+            subprocess.run([sys.executable, 'scripts/setup.py', '--seed-demo'], cwd=ROOT, env=environment, check=True)
             if suite == 'backend':
                 subprocess.run([sys.executable, '-m', 'pytest', 'backend/tests', '-q', '--tb=short',
                                 '--junitxml=.runtime/rbac-backend-results.xml'], cwd=ROOT, env=environment, check=True)
@@ -52,7 +52,15 @@ def check_suite(suite, port):
             # active hosted preview or archival source application.
             with socket.socket() as probe:
                 probe.bind(('127.0.0.1', port))
-            subprocess.run(['npm', '--prefix', 'frontend', 'run', 'build'], cwd=ROOT, check=True)
+            npm_env = {
+                k: v for k, v in os.environ.items()
+                if k not in {
+                    'SHIELD_DB_PASSWORD', 'APP_DB_PASSWORD', 'WORKER_DB_PASSWORD',
+                    'ADMIN_DATABASE_URL', 'DATABASE_URL', 'WORKER_DATABASE_URL',
+                    'MEDIA_SIGNING_KEY', 'SUPABASE_SECRET_KEY', 'SUPABASE_SERVICE_ROLE_KEY',
+                }
+            }
+            subprocess.run(['npm', '--prefix', 'frontend', 'run', 'build'], cwd=ROOT, env=npm_env, check=True)
             subprocess.run([sys.executable, 'scripts/build_sw.py'], cwd=ROOT, check=True)
             with (ROOT / '.runtime/rbac-browser-server.log').open('w') as log:
                 try:
