@@ -1,0 +1,190 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 340" width="100%" role="img" aria-label="SHIELD — Field evidence. Accountable response.">
+  <defs>
+    <linearGradient id="heroBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0B1924"/>
+      <stop offset="50%" stop-color="#142B3B"/>
+      <stop offset="100%" stop-color="#0B3635"/>
+    </linearGradient>
+
+    <radialGradient id="heroGlowL" cx="16%" cy="50%" r="42%">
+      <stop offset="0%" stop-color="#006B64" stop-opacity="0.45"/>
+      <stop offset="60%" stop-color="#006B64" stop-opacity="0.12"/>
+      <stop offset="100%" stop-color="#142B3B" stop-opacity="0"/>
+    </radialGradient>
+
+    <radialGradient id="heroGlowR" cx="88%" cy="22%" r="40%">
+      <stop offset="0%" stop-color="#6BC4B5" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#142B3B" stop-opacity="0"/>
+    </radialGradient>
+
+    <linearGradient id="cardGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#122736"/>
+      <stop offset="100%" stop-color="#0D3636"/>
+    </linearGradient>
+
+    <linearGradient id="wordmarkGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="45%" stop-color="#E6F4F1"/>
+      <stop offset="70%" stop-color="#6BC4B5"/>
+      <stop offset="100%" stop-color="#FFFFFF"/>
+    </linearGradient>
+
+    <linearGradient id="scanGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#6BC4B5" stop-opacity="0"/>
+      <stop offset="50%" stop-color="#6BC4B5" stop-opacity="0.95"/>
+      <stop offset="100%" stop-color="#6BC4B5" stop-opacity="0"/>
+    </linearGradient>
+
+    <pattern id="techGrid" width="40" height="40" patternUnits="userSpaceOnUse">
+      <path d="M 40 0 L 0 0 0 40" fill="none" stroke="#6BC4B5" stroke-width="0.6" stroke-opacity="0.08"/>
+    </pattern>
+
+    <filter id="mintGlow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="4" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+
+    <clipPath id="heroClip">
+      <rect width="1200" height="340" rx="20"/>
+    </clipPath>
+
+    <style>
+      .sans { font-family: 'Inter', 'Noto Sans', 'Segoe UI', system-ui, -apple-system, sans-serif; }
+      .mono { font-family: 'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, monospace; }
+
+      .emblem-ring {
+        transform-box: fill-box;
+        transform-origin: center;
+        animation: spinSlow 24s linear infinite;
+      }
+      .emblem-shield {
+        animation: shieldBreath 4s ease-in-out infinite;
+      }
+      .chev-a { animation: chevPulse 3.2s ease-in-out infinite; }
+      .chev-b { animation: chevPulse 3.2s ease-in-out 0.6s infinite; }
+      .beacon-dot {
+        transform-box: fill-box;
+        transform-origin: center;
+        animation: dotPulse 2.4s ease-in-out infinite;
+      }
+      .pill-dot-1 { animation: liveBlink 2.2s ease-in-out infinite; }
+      .pill-dot-2 { animation: liveBlink 2.2s ease-in-out 0.55s infinite; }
+      .pill-dot-3 { animation: liveBlink 2.2s ease-in-out 1.1s infinite; }
+      .pill-dot-4 { animation: liveBlink 2.2s ease-in-out 1.65s infinite; }
+
+      .float-node-1 { animation: floatY 5s ease-in-out infinite; }
+      .float-node-2 { animation: floatY 6.5s ease-in-out 1s infinite; }
+      .float-node-3 { animation: floatY 4.8s ease-in-out 2s infinite; }
+
+      @keyframes spinSlow {
+        from { transform: rotate(0deg); }
+        to { transform: rotate(360deg); }
+      }
+      @keyframes shieldBreath {
+        0%, 100% { stroke-opacity: 0.92; }
+        50% { stroke-opacity: 1; }
+      }
+      @keyframes chevPulse {
+        0%, 100% { stroke: #E2F1EF; stroke-opacity: 0.72; }
+        50% { stroke: #6BC4B5; stroke-opacity: 1; }
+      }
+      @keyframes dotPulse {
+        0%, 100% { transform: scale(1); opacity: 0.92; }
+        50% { transform: scale(1.2); opacity: 1; }
+      }
+      @keyframes liveBlink {
+        0%, 100% { opacity: 0.45; }
+        50% { opacity: 1; }
+      }
+      @keyframes floatY {
+        0%, 100% { transform: translateY(0px); opacity: 0.35; }
+        50% { transform: translateY(-9px); opacity: 0.8; }
+      }
+    </style>
+  </defs>
+
+  <g clip-path="url(#heroClip)">
+    <!-- Base Background + Grid + Radial Highlights -->
+    <rect width="1200" height="340" fill="url(#heroBg)"/>
+    <rect width="1200" height="340" fill="url(#techGrid)"/>
+    <rect width="1200" height="340" fill="url(#heroGlowL)"/>
+    <rect width="1200" height="340" fill="url(#heroGlowR)"/>
+
+    <!-- Subtle Decorative Telemetry Arcs & Nodes -->
+    <path d="M 880 -40 A 260 260 0 0 1 1240 260" fill="none" stroke="#6BC4B5" stroke-width="1" stroke-opacity="0.14" stroke-dasharray="4 8"/>
+    <path d="M 940 -40 A 200 200 0 0 1 1240 200" fill="none" stroke="#6BC4B5" stroke-width="1" stroke-opacity="0.1"/>
+    <circle class="float-node-1" cx="1055" cy="72" r="3" fill="#6BC4B5"/>
+    <circle class="float-node-2" cx="1135" cy="140" r="2.5" fill="#6BC4B5"/>
+    <circle class="float-node-3" cx="980" cy="110" r="2" fill="#FFFFFF"/>
+
+    <!-- Left Emblem Card -->
+    <rect x="64" y="60" width="220" height="220" rx="36" fill="url(#cardGrad)" stroke="#6BC4B5" stroke-opacity="0.38" stroke-width="2"/>
+    <circle class="emblem-ring" cx="174" cy="170" r="88" fill="none" stroke="#6BC4B5" stroke-width="1.2" stroke-opacity="0.25" stroke-dasharray="6 10"/>
+
+    <!-- Expanding Radar Signal from Beacon -->
+    <circle cx="174" cy="134" r="10" fill="none" stroke="#6BC4B5" stroke-width="1.6">
+      <animate attributeName="r" values="10;54" dur="3s" repeatCount="indefinite"/>
+      <animate attributeName="opacity" values="0.7;0" dur="3s" repeatCount="indefinite"/>
+    </circle>
+    <circle cx="174" cy="134" r="10" fill="none" stroke="#6BC4B5" stroke-width="1.2">
+      <animate attributeName="r" values="10;54" dur="3s" begin="1.5s" repeatCount="indefinite"/>
+      <animate attributeName="opacity" values="0.55;0" dur="3s" begin="1.5s" repeatCount="indefinite"/>
+    </circle>
+
+    <!-- SHIELD Crest -->
+    <path class="emblem-shield"
+          d="M174 96 L232 119 V166 C232 197 204 221 174 236 C144 221 116 197 116 166 V119 Z"
+          fill="#0C1E2B" fill-opacity="0.65" stroke="#FFFFFF" stroke-width="7.5" stroke-linejoin="round"/>
+    <path class="chev-a" d="M139 156 L174 140 L209 156" fill="none" stroke="#FFFFFF" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+    <path class="chev-b" d="M139 185 L174 169 L209 185" fill="none" stroke="#FFFFFF" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle class="beacon-dot" cx="174" cy="134" r="10.5" fill="#6BC4B5" filter="url(#mintGlow)"/>
+
+    <!-- Eyebrow Pill -->
+    <rect x="330" y="54" width="352" height="26" rx="13" fill="#006B64" fill-opacity="0.35" stroke="#6BC4B5" stroke-opacity="0.4" stroke-width="1"/>
+    <circle cx="347" cy="67" r="4" fill="#6BC4B5">
+      <animate attributeName="opacity" values="1;0.3;1" dur="1.8s" repeatCount="indefinite"/>
+    </circle>
+    <text x="360" y="71.5" class="mono" font-size="11.5" font-weight="600" fill="#B6EAE1" letter-spacing="1.1">INVITED-ONLY · SITE-SCOPED · OFFLINE-FIRST</text>
+
+    <!-- Main Title -->
+    <text x="328" y="138" class="sans" font-size="68" font-weight="800" fill="url(#wordmarkGrad)" letter-spacing="-1.5">SHIELD</text>
+
+    <!-- Platform Tag next to Wordmark -->
+    <rect x="598" y="96" width="222" height="30" rx="8" fill="#102533" stroke="#6BC4B5" stroke-opacity="0.35" stroke-width="1"/>
+    <text x="614" y="115" class="mono" font-size="12" font-weight="600" fill="#6BC4B5" letter-spacing="0.6">FIELD &amp; CONSOLE PWA</text>
+
+    <!-- Tagline -->
+    <text x="330" y="178" class="sans" font-size="25" font-weight="650" fill="#E6F4F1" letter-spacing="-0.3">Field evidence. Accountable response.</text>
+
+    <!-- Subtitle -->
+    <text x="330" y="212" class="sans" font-size="15.5" font-weight="400" fill="#9BB3BF">Tamper-evident field intake, retry-safe IndexedDB sync, and independently reviewed closure.</text>
+
+    <!-- Bottom Capability Pills -->
+    <g transform="translate(330, 246)">
+      <rect x="0" y="0" width="178" height="34" rx="9" fill="#0F2331" stroke="#2D5263" stroke-width="1"/>
+      <circle class="pill-dot-1" cx="16" cy="17" r="4" fill="#6BC4B5"/>
+      <text x="29" y="21.5" class="mono" font-size="11.5" font-weight="600" fill="#DCECEF">OFFLINE INDEXEDDB</text>
+
+      <rect x="192" y="0" width="166" height="34" rx="9" fill="#0F2331" stroke="#2D5263" stroke-width="1"/>
+      <circle class="pill-dot-2" cx="208" cy="17" r="4" fill="#6BC4B5"/>
+      <text x="221" y="21.5" class="mono" font-size="11.5" font-weight="600" fill="#DCECEF">IDEMPOTENT SYNC</text>
+
+      <rect x="372" y="0" width="196" height="34" rx="9" fill="#0F2331" stroke="#2D5263" stroke-width="1"/>
+      <circle class="pill-dot-3" cx="388" cy="17" r="4" fill="#6BC4B5"/>
+      <text x="401" y="21.5" class="mono" font-size="11.5" font-weight="600" fill="#DCECEF">25 RLS TABLES + MFA</text>
+
+      <rect x="582" y="0" width="206" height="34" rx="9" fill="#0F2331" stroke="#2D5263" stroke-width="1"/>
+      <circle class="pill-dot-4" cx="598" cy="17" r="4" fill="#6BC4B5"/>
+      <text x="611" y="21.5" class="mono" font-size="11.5" font-weight="600" fill="#DCECEF">INDEPENDENT CLOSURE</text>
+    </g>
+
+    <!-- Animated Bottom Scanline -->
+    <rect x="0" y="335" width="1200" height="5" fill="#0A1721"/>
+    <rect x="-260" y="335" width="260" height="5" fill="url(#scanGrad)">
+      <animate attributeName="x" values="-260;1200" dur="4.2s" repeatCount="indefinite"/>
+    </rect>
+  </g>
+</svg>

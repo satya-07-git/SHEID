@@ -1,0 +1,14 @@
+.runtime
+.git
+.venv
+node_modules
+frontend/node_modules
+backend/tests
+docs
+planning
+scripts/*
+!scripts/build_sw.py
+supabase/migrations
+*.pdf
+.env*
+**/__pycache__

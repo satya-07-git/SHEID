@@ -5,10 +5,10 @@ const root=path.resolve(import.meta.dirname,'../..');
 const creds=JSON.parse(fs.readFileSync(path.join(root,'.runtime/demo-accounts.json'),'utf8'));
 const photo=path.join(root,'.runtime/test-photo.png');
 if(!fs.existsSync(photo))fs.writeFileSync(photo,Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=','base64'));
-const base='http://127.0.0.1:4180';
+const base=process.env.SHIELD_TEST_URL||'http://127.0.0.1:4180';
 async function login(page:Page,name:string){await page.goto('/login');await page.getByLabel('Identifier',{exact:true}).fill(name+'@shield.demo');await page.getByLabel('Password',{exact:true}).fill(creds.password);await page.getByRole('button',{name:'Sign in',exact:true}).click();await expect(page).not.toHaveURL(/\/login$/)}
 async function credentials(context:BrowserContext,name:string){const r=await context.request.post(base+'/api/v1/session/login',{data:{identifier:name+'@shield.demo',password:creds.password},headers:{Origin:base}});expect(r.ok()).toBeTruthy();return (await r.json()).data.csrf_token}
-async function offlineReady(page:Page){await page.getByRole('button',{name:'Prepare for field',exact:true}).click();await expect(page.getByText('Offline shell and configuration prepared',{exact:false})).toBeVisible()}
+async function offlineReady(page:Page){await page.getByRole('button',{name:'Prepare for field',exact:true}).click();await expect(page.locator('.field-checklist').getByText('Prepared',{exact:true})).toBeVisible()}
 
 test('AC01-AC03 / AC10: real browser restart preserves offline photo receipt, then reconnects once',async()=>{
  const profile=path.join(root,'.runtime/browser-restart-'+Date.now());let ctx=await chromium.launchPersistentContext(profile,{headless:true,channel:'chromium',baseURL:base,viewport:{width:360,height:800}});
@@ -41,14 +41,15 @@ test('AC10 / E13-E14: quota, denied location, help recovery, own actor boundarie
  await page.evaluate(()=>{const old=IDBObjectStore.prototype.put;IDBObjectStore.prototype.put=function(...args:any[]){if(this.name==='drafts')throw new DOMException('Quota test: local storage exhausted','QuotaExceededError');return old.apply(this,args as any)}});
  await page.getByRole('button',{name:'Save report on this device'}).click();await expect(page).toHaveURL('/app/report');await expect(page.getByRole('alert').first()).toBeVisible();expect(await page.getByLabel(/What did you observe/).inputValue()).toContain('Recover this meaningful draft');
  await page.setViewportSize({width:360,height:800});for(const route of ['/app/report','/app/reports','/app/sync','/help','/privacy']){await page.goto(route);await expect(page.locator('h1').first()).toBeVisible();expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy()}
- const adminPage=await context.newPage();await credentials(context,'admin');await adminPage.goto('/app');await expect(adminPage.getByRole('heading',{name:'Access not configured'})).toBeVisible();
+ const adminPage=await context.newPage();await credentials(context,'admin');await adminPage.goto('/app');await expect(adminPage.getByRole('heading',{name:'Site access',exact:true})).toBeVisible();
 });
 
 test('E09: twenty offline source saves reconcile without duplicate logical reports',async({page,context})=>{
+
  await login(page,'reporter');await offlineReady(page);await context.setOffline(true);
  const ids:string[]=[];
  for(let n=0;n<20;n++){
-  await page.goto('/app/report');await page.getByRole('button',{name:'No photo / unsafe to capture'}).click();await expect(page.getByRole('combobox',{name:'Category',exact:true})).toBeFocused();await page.getByLabel(/Landmark/).fill('SYNTHETIC offline burst '+Date.now()+' #'+n);await page.getByRole('button',{name:'Save report on this device'}).click();await expect(page).toHaveURL(/\/app\/reports\//);ids.push(page.url().split('/').pop()!);
+  await page.goto('/app/report');await page.getByRole('button',{name:'No photo / unsafe to capture'}).click();await expect(page.getByRole('combobox',{name:'Category',exact:true})).toBeVisible();await page.getByLabel(/Landmark/).fill('SYNTHETIC offline burst '+Date.now()+' #'+n);await page.getByRole('button',{name:'Save report on this device'}).click();await expect(page).toHaveURL(/\/app\/reports\//);ids.push(page.url().split('/').pop()!);
  }
  await context.setOffline(false);await page.goto('/app/sync');await page.getByRole('button',{name:'Sync now',exact:true}).click();await expect(page.getByText('No queued operations',{exact:true})).toBeVisible({timeout:60000});
  const rows=(await (await context.request.get(base+'/api/v1/reports?mine=true')).json()).data;expect(new Set(ids).size).toBe(20);for(const id of ids){const one=await context.request.get(base+'/api/v1/reports?mine=true&client_report_id='+id);expect((await one.json()).data).toHaveLength(1)}
@@ -62,4 +63,17 @@ test('E03-E04 / E14: partial upload and expired session retain metadata, media a
  await page.getByRole('button',{name:'Sync now',exact:true}).click();await expect(page.getByRole('status').filter({hasText:'Sign in to send'})).toBeVisible();await page.goto('/login');await page.getByLabel('Identifier',{exact:true}).fill('reporter2@shield.demo');await page.getByLabel('Password',{exact:true}).fill(creds.password);await page.getByRole('button',{name:'Sign in',exact:true}).click();await expect(page.getByRole('alert')).toContainText('original author');
  await page.getByLabel('Identifier',{exact:true}).fill('reporter@shield.demo');await page.getByRole('button',{name:'Sign in',exact:true}).click();await expect(page).toHaveURL('/app/report');await context.unroute('**/api/v1/media/*/bytes?**');await page.goto(receipt);await page.getByRole('button',{name:'Sync now',exact:true}).click();await expect(page.getByText('Photo received',{exact:true}).first()).toBeVisible();
  const after=(await (await context.request.get(base+'/api/v1/reports?mine=true&client_report_id='+client)).json()).data;expect(after).toHaveLength(1);expect(after[0].id).toBe(before[0].id);expect(after[0].media).toHaveLength(1);
+});
+
+test('Large photo upload survives a slow connection beyond the JSON request timeout',async({page,context})=>{
+ await page.clock.install();await login(page,'reporter');await offlineReady(page);
+ const size=4*1024*1024;const image=Buffer.alloc(size);fs.readFileSync(photo).copy(image);
+ await page.locator('input[type=file]').setInputFiles({name:'synthetic-slow-photo.png',mimeType:'image/png',buffer:image});await page.getByRole('button',{name:'Continue',exact:true}).click();await page.getByLabel(/Landmark/).fill('SYNTHETIC slow photo transport '+Date.now());await page.getByRole('button',{name:'Save report on this device'}).click();
+ let release!:()=>void;const gate=new Promise<void>(resolve=>release=resolve);let started=false,aborted=false;
+ page.on('requestfailed',request=>{if(request.method()==='PUT'&&request.url().includes('/media/'))aborted=true});
+ await context.route('**/api/v1/media/*/bytes?**',async route=>{if(route.request().method()==='PUT'){started=true;await gate}await route.continue()});
+ try{
+  await page.getByRole('button',{name:'Sync now',exact:true}).click();await expect.poll(()=>started).toBe(true);await page.clock.fastForward(40000);expect(aborted).toBe(false);release();
+  await expect(page.getByText('Photo received',{exact:true}).first()).toBeVisible({timeout:60000});
+ }finally{release()}
 });

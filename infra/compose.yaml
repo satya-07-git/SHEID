@@ -65,6 +65,7 @@ services:
     command: [python, -m, backend.app.worker]
     environment:
       DATABASE_URL: postgresql://shield_worker:${APP_DB_PASSWORD}@postgres:5432/shield
+      SHIELD_LOCAL_DEMO: "1"
     volumes:
       - ../.runtime/media:/var/lib/shield/media
     depends_on:

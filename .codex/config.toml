@@ -1,0 +1,3 @@
+# Project-scoped Supabase MCP. Authentication is completed by the account owner.
+[mcp_servers.supabase]
+url = "https://mcp.supabase.com/mcp?project_ref=kvfqyzvwvunmtptvsatb"

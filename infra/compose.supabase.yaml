@@ -1,0 +1,25 @@
+name: shield-supabase
+services:
+  api:
+    restart: unless-stopped
+    image: shield-supabase:local
+    build:
+      context: ..
+      dockerfile: infra/Dockerfile
+    env_file: ../.runtime/supabase-api.env
+    volumes:
+      - ../supabase:/app/supabase:ro
+    ports:
+      - "127.0.0.1:4180:4180"
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://localhost:4180/api/v1/health/ready')"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+  worker:
+    restart: unless-stopped
+    image: shield-supabase:local
+    env_file: ../.runtime/supabase-worker.env
+    volumes:
+      - ../supabase:/app/supabase:ro
+    command: [python, -m, backend.app.worker]

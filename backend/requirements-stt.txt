@@ -1,0 +1,7 @@
+# Optional ShieldSpeechCTC Speech-to-Text runtime & training dependencies
+# (not required for core M0/PRD loop or Docker slim image).
+torch>=2.5.0
+numpy>=1.26.0
+# Optional compressed-audio decoding (MP3/OGG/WebM/FLAC); pure WAV PCM works without these.
+soundfile>=0.13.0
+torchaudio>=2.5.0

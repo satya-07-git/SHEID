@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 18" width="100%" role="presentation" aria-hidden="true">
+  <defs>
+    <linearGradient id="divTrack" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#142B3B" stop-opacity="0"/>
+      <stop offset="20%" stop-color="#1D4456" stop-opacity="0.7"/>
+      <stop offset="50%" stop-color="#006B64" stop-opacity="0.9"/>
+      <stop offset="80%" stop-color="#1D4456" stop-opacity="0.7"/>
+      <stop offset="100%" stop-color="#142B3B" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="divPulse" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#6BC4B5" stop-opacity="0"/>
+      <stop offset="50%" stop-color="#6BC4B5" stop-opacity="1"/>
+      <stop offset="100%" stop-color="#6BC4B5" stop-opacity="0"/>
+    </linearGradient>
+    <clipPath id="divClip">
+      <rect x="0" y="7" width="1000" height="4" rx="2"/>
+    </clipPath>
+  </defs>
+  <rect x="0" y="8" width="1000" height="2" rx="1" fill="url(#divTrack)"/>
+  <g clip-path="url(#divClip)">
+    <rect x="-180" y="7.5" width="180" height="3" fill="url(#divPulse)">
+      <animate attributeName="x" values="-180;1000" dur="3.6s" repeatCount="indefinite"/>
+    </rect>
+  </g>
+  <circle cx="500" cy="9" r="3.5" fill="#6BC4B5">
+    <animate attributeName="opacity" values="0.35;1;0.35" dur="2.4s" repeatCount="indefinite"/>
+  </circle>
+</svg>

@@ -13,7 +13,9 @@ export const english={
  'report.landmarkRequired':'required without GPS',
  'report.landmarkExample':'e.g. Road junction near the community hall',
  'report.note':'What did you observe?',
+ 'report.required':'required',
  'report.optional':'optional',
+ 'report.conditionalProof':'required if no photo supplied',
  'report.limits':'This records an observation, not a concentration measurement or accusation.',
  'report.privacy':'What is collected and who sees it',
  'report.recovering':'Recovering any saved local draft…',
@@ -53,4 +55,6 @@ export const english={
 } as const;
 export type MessageKey=keyof typeof english;
 export function t(key:MessageKey):string{return english[key]||'Text unavailable. Use the tested English interface.'}
-try{localStorage.setItem('shield-language','en')}catch{/* English remains available when preference storage is unavailable. */}
+export function persistDefaultLanguage():void{
+ try{localStorage.setItem('shield-language','en')}catch{/* English remains available when preference storage is unavailable. */}
+}

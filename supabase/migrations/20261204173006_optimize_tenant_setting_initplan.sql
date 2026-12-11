@@ -1,0 +1,14 @@
+-- Keep the settings subquery directly around current_setting for planner/linter recognition.
+ALTER POLICY scoped ON shield.sites USING (tenant_id=nullif((select current_setting('app.tenant_id',true)),'')::uuid) WITH CHECK (tenant_id=nullif((select current_setting('app.tenant_id',true)),'')::uuid);
+ALTER POLICY scoped ON shield.devices USING (tenant_id=nullif((select current_setting('app.tenant_id',true)),'')::uuid) WITH CHECK (tenant_id=nullif((select current_setting('app.tenant_id',true)),'')::uuid);
+ALTER POLICY scoped ON shield.reports USING (tenant_id=nullif((select current_setting('app.tenant_id',true)),'')::uuid) WITH CHECK (tenant_id=nullif((select current_setting('app.tenant_id',true)),'')::uuid);
+ALTER POLICY scoped ON shield.cases USING (tenant_id=nullif((select current_setting('app.tenant_id',true)),'')::uuid) WITH CHECK (tenant_id=nullif((select current_setting('app.tenant_id',true)),'')::uuid);
+ALTER POLICY scoped ON shield.tasks USING (tenant_id=nullif((select current_setting('app.tenant_id',true)),'')::uuid) WITH CHECK (tenant_id=nullif((select current_setting('app.tenant_id',true)),'')::uuid);
+ALTER POLICY scoped ON shield.results USING (tenant_id=nullif((select current_setting('app.tenant_id',true)),'')::uuid) WITH CHECK (tenant_id=nullif((select current_setting('app.tenant_id',true)),'')::uuid);
+ALTER POLICY scoped ON shield.media_assets USING (tenant_id=nullif((select current_setting('app.tenant_id',true)),'')::uuid) WITH CHECK (tenant_id=nullif((select current_setting('app.tenant_id',true)),'')::uuid);
+ALTER POLICY scoped ON shield.evidence_links USING (tenant_id=nullif((select current_setting('app.tenant_id',true)),'')::uuid) WITH CHECK (tenant_id=nullif((select current_setting('app.tenant_id',true)),'')::uuid);
+ALTER POLICY scoped ON shield.case_events USING (tenant_id=nullif((select current_setting('app.tenant_id',true)),'')::uuid) WITH CHECK (tenant_id=nullif((select current_setting('app.tenant_id',true)),'')::uuid);
+ALTER POLICY scoped ON shield.audit_events USING (tenant_id=nullif((select current_setting('app.tenant_id',true)),'')::uuid) WITH CHECK (tenant_id=nullif((select current_setting('app.tenant_id',true)),'')::uuid);
+ALTER POLICY scoped ON shield.sync_operations USING (tenant_id=nullif((select current_setting('app.tenant_id',true)),'')::uuid) WITH CHECK (tenant_id=nullif((select current_setting('app.tenant_id',true)),'')::uuid);
+ALTER POLICY scoped ON shield.jobs USING (tenant_id=nullif((select current_setting('app.tenant_id',true)),'')::uuid) WITH CHECK (tenant_id=nullif((select current_setting('app.tenant_id',true)),'')::uuid);
+ALTER POLICY scoped ON shield.change_log USING (tenant_id=nullif((select current_setting('app.tenant_id',true)),'')::uuid) WITH CHECK (tenant_id=nullif((select current_setting('app.tenant_id',true)),'')::uuid);

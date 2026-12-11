@@ -1,0 +1,8 @@
+# Optional OmniVoice TTS runtime dependencies (not required for core M0/PRD loop or Docker slim image).
+# Install separately on GPU/TTS hosts; on Python 3.13+, audioop-lts provides the removed stdlib audioop module for pydub.
+omnivoice>=0.2.1
+torch>=2.9.0
+torchaudio>=2.9.0
+transformers>=5.3.0
+soundfile>=0.13.0
+audioop-lts>=0.2.2; python_version >= "3.13"
