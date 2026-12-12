@@ -37,13 +37,16 @@ export function validMediaBytesURL(id:string,url:unknown):url is string{
 }
 
 /** Preserve original bytes while keeping every HTTPS response below function limits. */
-export async function originalPhotoURL(id:string):Promise<string>{
- const info=(await api('/media/'+id+'/download?variant=original')).data;
+export async function originalPhotoURL(id:string,signal?:AbortSignal):Promise<string>{
+ const info=(await api('/media/'+id+'/download?variant=original',{signal})).data;
  const size=info.size_bytes,chunk=info.download_chunk_bytes;
  if(!Number.isInteger(size)||size<1||size>5*1024*1024||!Number.isInteger(chunk)||chunk<1||chunk>3*1024*1024)throw new ApiError(0,'Invalid photo download instructions.');
  if(!validMediaBytesURL(id,info.url))throw new ApiError(0,'Invalid private photo URL.');
  if(size<=chunk)return info.url;
- const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),60000);
+ const controller=new AbortController(),abort=()=>controller.abort();
+ signal?.addEventListener('abort',abort,{once:true});
+ if(signal?.aborted)controller.abort();
+ const timer=setTimeout(abort,60000);
  try{
   const bearer=await untilAborted(authorization,controller.signal);
   const parts:ArrayBuffer[]=[];
@@ -54,6 +57,18 @@ export async function originalPhotoURL(id:string):Promise<string>{
    if(bytes.byteLength!==Math.min(chunk,size-offset))throw new ApiError(0,'Photo download was incomplete. Retry.');
    parts.push(bytes);
   }
-  return URL.createObjectURL(new Blob(parts,{type:info.mime}));
- }finally{clearTimeout(timer)}
+  if(controller.signal.aborted)throw new ApiError(0,'Photo download was cancelled.');
+  const url=URL.createObjectURL(new Blob(parts,{type:info.mime}));
+  if(signal){
+   if(signal.aborted){URL.revokeObjectURL(url);throw new ApiError(0,'Photo download was cancelled.');}
+   signal.addEventListener('abort',()=>URL.revokeObjectURL(url),{once:true});
+  }
+  return url;
+ }catch(e){
+  if(e instanceof ApiError)throw e;
+  throw new ApiError(0,signal?.aborted?'Photo download was cancelled.':'No server connection. Local records are retained.');
+ }finally{
+  clearTimeout(timer);
+  signal?.removeEventListener('abort',abort);
+ }
 }

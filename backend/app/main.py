@@ -13,8 +13,8 @@ from .db import transaction,one,rows,ROOT
 from . import supabase_auth
 from .object_store import configured_store
 from .models import Login,Report,Review,Assign,Mitigation,Inspection,Action,Closure,Decision,Reopen,Media
-from .security import actor,fail,ident,safe,digest,roles,operational,require,resource,can_case,can_report,can_media,event,lock_case,advance,command,command_replay,signed_url,verify_url,check_origin,LOCAL,require_capability,require_task,authorize_upload
-from .permissions import ROLE_CAPABILITIES, ROLE_LABELS, TASK_ROLES, capabilities, permits, assigned_task, case_actions, task_actions, default_route
+from .security import actor,fail,ident,safe,digest,roles,operational,require,resource,can_case,can_report,can_media,event,lock_case,advance,command,command_replay,signed_url,verify_url,check_origin,LOCAL,require_capability,require_task,authorize_upload,utc_day_bounds
+from .permissions import ROLE_CAPABILITIES, ROLE_LABELS, TASK_ROLES, OPERATIONAL_ROLES, capabilities, permits, assigned_task, case_actions, task_actions, default_route
 PRODUCTION=os.environ.get('SHIELD_DEPLOYMENT_ENV')=='production'
 app=FastAPI(title='SHIELD',version='0.1.0',docs_url=None if PRODUCTION else '/docs',redoc_url=None if PRODUCTION else '/redoc',openapi_url=None if PRODUCTION else '/openapi.json')
 from .access import router as access_router
@@ -129,12 +129,19 @@ def bootstrap(site_id:uuid.UUID,request:Request,u=Depends(actor)):
     require_capability(u,site_id,'field.sync')
     with transaction(u['tenant_id']) as c:cfg=configuration(c,site_id);flags=feature_flags(c,site_id)
     return envelope({'schema_version':1,'privacy_notice_version':'demo-1','site_id':site_id,'config_revision':cfg['version'],'configuration':cfg['configuration'],'expires_at':datetime.now(timezone.utc)+timedelta(hours=24),'categories':[x['code'] for x in cfg['configuration']['categories']],'action_types':[x['code'] for x in cfg['configuration']['action_types']],'optional_flags':{**flags,'public_landing':False}},request)
+MAX_USER_DEVICES=10
 @app.post('/api/v1/devices',status_code=201)
 def device(request:Request,u=Depends(actor)):
     if not any(permits(u,m['site_id'],'field.sync') for m in u['memberships']):fail(403,'An operational site role is required to enroll a field device.')
     with transaction(u['tenant_id']) as c:
-        id=ident();c.execute('INSERT INTO devices(id,tenant_id,user_id) VALUES(%s,%s,%s)',(id,u['tenant_id'],u['id']))
-    return envelope({'device_id':id,'offline_hours':24},request)
+        def perform():
+            c.execute('SELECT pg_advisory_xact_lock(hashtextextended(%s,0))',('device:'+str(u['id']),))
+            active_count=one(c,'SELECT count(*) AS n FROM devices WHERE tenant_id=%s AND user_id=%s AND revoked_at IS NULL',(u['tenant_id'],u['id']))['n']
+            if active_count>=MAX_USER_DEVICES:fail(422,'Maximum active enrolled devices reached for this account.')
+            id=ident();c.execute('INSERT INTO devices(id,tenant_id,user_id) VALUES(%s,%s,%s)',(id,u['tenant_id'],u['id']))
+            return {'device_id':id,'offline_hours':24}
+        result=command(c,u,request,{},perform)
+    return envelope(result,request)
 
 def report_view(c,u,r):
     case=one(c,'SELECT * FROM cases WHERE primary_report_id=%s',(r['id'],))
@@ -179,10 +186,13 @@ def own(request:Request,mine:bool=True,client_report_id:uuid.UUID|None=None,curs
         offset=int(cursor or '0')
         if not 0<=offset<=10000:raise ValueError
     except ValueError:fail(400,'Invalid cursor.')
+    site_ids=sorted({uuid.UUID(str(m['site_id'])) for m in u.get('memberships',[]) if m.get('role') in OPERATIONAL_ROLES})
+    if not site_ids:
+        return {**envelope([],request),'next_cursor':None}
     with transaction(u['tenant_id']) as c:
-        rs=rows(c,'SELECT * FROM reports WHERE reporter_id=%s AND (%s::uuid IS NULL OR client_report_id=%s) ORDER BY received_at DESC,id DESC LIMIT 21 OFFSET %s',(u['id'],client_report_id,client_report_id,offset))
-        result=[report_view(c,u,r) for r in rs[:20] if operational(u,r['site_id'])]
-    return {**envelope(result,request),'next_cursor':str(offset+20) if len(rs)>20 else None}
+        rs=rows(c,'SELECT * FROM reports WHERE reporter_id=%s AND site_id=ANY(%s::uuid[]) AND (%s::uuid IS NULL OR client_report_id=%s) ORDER BY received_at DESC,id DESC LIMIT 21 OFFSET %s',(u['id'],site_ids,client_report_id,client_report_id,offset))
+        result=[report_view(c,u,r) for r in rs[:20]]
+    return {**envelope(result,request),'next_cursor':str(offset+20) if len(rs)>20 and offset+20<=10000 else None}
 @app.get('/api/v1/reports/{report_id}')
 def report_get(report_id:uuid.UUID,request:Request,u=Depends(actor)):
     with transaction(u['tenant_id']) as c:
@@ -197,8 +207,9 @@ def cases(request:Request,site_id:uuid.UUID,status:str|None=None,received_from:d
         if cursor:
             anchor=one(c,"SELECT CASE WHEN c.status IN ('received','under_review') THEN 0 ELSE 1 END AS band,r.received_at,c.id FROM cases c JOIN reports r ON r.id=c.primary_report_id WHERE c.id=%s AND c.site_id=%s",(cursor,site_id))
             if not anchor:fail(400,'Queue cursor is outside this site. Refresh its first page.')
-        where="c.site_id=%s AND (%s::text IS NULL OR c.status=%s) AND (%s::date IS NULL OR r.received_at::date>=%s) AND (%s::date IS NULL OR r.received_at::date<=%s)"
-        args=[site_id,status,status,received_from,received_from,received_to,received_to]
+        start_utc,end_utc=utc_day_bounds(received_from,received_to)
+        where="c.site_id=%s AND (%s::text IS NULL OR c.status=%s) AND (%s::timestamptz IS NULL OR r.received_at>=%s) AND (%s::timestamptz IS NULL OR r.received_at<%s)"
+        args=[site_id,status,status,start_utc,start_utc,end_utc,end_utc]
         if anchor:
             where+=" AND (CASE WHEN c.status IN ('received','under_review') THEN 0 ELSE 1 END,r.received_at,c.id)>(%s,%s,%s)"
             args.extend([anchor['band'],anchor['received_at'],anchor['id']])

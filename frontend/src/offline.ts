@@ -196,14 +196,18 @@ export async function syncAll(owner:string,manual=true){
 }
 export async function refreshOwn(u:User){
  let cursor:string|null=null;
- for(let page=0;page<5;page++){
-  const data:any=await api('/reports?mine=true'+(cursor?'&cursor='+cursor:''));
+ const seen=new Set<string>();
+ while(true){
+  const data:any=await api('/reports?mine=true'+(cursor?'&cursor='+encodeURIComponent(cursor):''));
   await db.transaction('rw',db.drafts,async()=>{for(const server of data.data){
    const old=await db.drafts.get(server.client_report_id);
    if(old&&old.owner!==u.id)throw new ApiError(409,'A local receipt ID belongs to another author. Its records have been retained.');
    await db.drafts.put(old?{...old,server,state:'received',refreshed_at:new Date().toISOString(),receipt:old.receipt||{report_id:server.id,case_id:server.case_id,received_at:server.received_at}}:{id:server.client_report_id,owner:u.id,site_id:server.site_id,category:server.category,landmark_text:server.landmark_text,observed_at:server.observed_at,description:server.description,files:[],state:'received',created_at:server.received_at,refreshed_at:new Date().toISOString(),server,receipt:{report_id:server.id,case_id:server.case_id,received_at:server.received_at}});
   }})
-  cursor=data.next_cursor;if(!cursor)break;
+  const next=data.next_cursor;
+  if(!next||seen.has(next))break;
+  seen.add(next);
+  cursor=next;
  }
  emit();
 }
@@ -252,5 +256,68 @@ export async function reconcileTaskIntent(owner:string,id:string){
   await putMeta('taskwork:'+owner+':'+op.task_id,{form,files:op.files,base_version:current.version,reconciled_from:op.id});
   await db.outbox.delete(op.id);
  });emit();return saved.task_id;
+ });
+}
+export async function reconcileClosureRequest(
+ owner:string,
+ id:string,
+ updates?:{note?:string;exception_reason?:string|null},
+):Promise<{status:'requeued'|'retired';task_id:string;case_version?:number;case_status:string}>{
+ return editMediaWhenIdle(owner,async()=>{
+  const saved=await db.outbox.get(id);
+  if(!saved||saved.owner!==owner||saved.kind!=='result'||!saved.result||!saved.closure||saved.state!=='blocked'){
+   throw new Error('Only a blocked review request whose task result was already recorded can be reconciled here.');
+  }
+  if(!saved.task_id)throw new Error('Saved review request is missing its task reference.');
+  const current=(await api('/tasks/'+saved.task_id)).data;
+  await db.tasks.put({id:saved.task_id,owner,data:current,refreshed_at:new Date().toISOString()});
+  const isAction=saved.payload?.action_type!==undefined;
+  const awaitingClosure=current.status==='submitted'&&current.case_status===(isAction?'mitigation_pending':'inspected');
+  if(!awaitingClosure){
+   await db.transaction('rw',db.outbox,db.meta,async()=>{
+    const op=await db.outbox.get(id);
+    if(!op||op.owner!==owner||op.kind!=='result'||!op.result||op.state!=='blocked')throw new Error('Saved review request changed before reconciliation.');
+    await putMeta('retired-op:'+owner+':'+op.id,{...op,retired_at:new Date().toISOString(),server_task:current});
+    await db.outbox.delete(op.id);
+   });
+   emit();
+   return {status:'retired',task_id:saved.task_id,case_status:current.case_status};
+  }
+  await db.transaction('rw',db.outbox,async()=>{
+   const op=await db.outbox.get(id);
+   if(!op||op.owner!==owner||op.kind!=='result'||!op.result||!op.closure||op.state!=='blocked')throw new Error('Saved review request changed before reconciliation.');
+   const nextClosure={
+    ...op.closure,
+    ...(updates?.note!==undefined?{note:updates.note}:{}),
+    ...(updates?.exception_reason!==undefined?{exception_reason:updates.exception_reason}:{}),
+   };
+   if(!String(nextClosure.note||'').trim())throw new Error('Enter a review request note.');
+   await db.outbox.update(id,{
+    result:{...op.result,case_version:current.case_version},
+    closure:nextClosure,
+    closure_id:crypto.randomUUID(),
+    state:'queued',
+    next_at:0,
+    error:undefined,
+    last_status:undefined,
+    attempts:0,
+    first_failed_at:undefined,
+   });
+  });
+  emit();
+  return {status:'requeued',task_id:saved.task_id,case_version:current.case_version,case_status:current.case_status};
+ });
+}
+export async function discardBlockedClosure(owner:string,id:string){
+ return editMediaWhenIdle(owner,async()=>{
+  await db.transaction('rw',db.outbox,db.meta,async()=>{
+   const op=await db.outbox.get(id);
+   if(!op||op.owner!==owner||op.kind!=='result'||!op.result||op.state!=='blocked'){
+    throw new Error('Only a blocked review request whose task result was already recorded can be dismissed.');
+   }
+   await putMeta('retired-op:'+owner+':'+op.id,{...op,retired_at:new Date().toISOString()});
+   await db.outbox.delete(op.id);
+  });
+  emit();
  });
 }

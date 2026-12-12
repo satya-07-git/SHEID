@@ -25,10 +25,12 @@ import {AccountSecurity} from './account-security';
 import {can, defaultRoute, sitesFor, roleLabels, mayRecordTask} from './permissions';
 import {AccessWorkspace} from './access';
 import {Exports,ObservationMap,ReviewExtensions,PublicExplanation} from './extensions';
+import {Link, PathContext, go, usePath} from './navigation';
 import {
   cacheUser,
   cachedUser,
   db,
+  discardBlockedClosure,
   makeDraft,
   offlineShellReady,
   pauseForSignIn,
@@ -37,6 +39,7 @@ import {
   queueReport,
   queueResult,
   readMeta,
+  reconcileClosureRequest,
   reconcileTaskIntent,
   refreshOwn,
   replacePhotos,
@@ -120,61 +123,6 @@ const taskStatusLabel = (kind: string, status: string) =>
 
 const time = (v: string) =>
   v ? new Date(v).toLocaleString('en-IN', {dateStyle: 'medium', timeStyle: 'short'}) : 'Not available';
-
-const PathContext = React.createContext<string>(typeof location !== 'undefined' ? location.pathname : '/');
-
-function usePath() {
-  const [p, set] = useState(location.pathname);
-  const current = useRef(location.pathname);
-  useEffect(() => {
-    const f = () => {
-      if (current.current === location.pathname) return;
-      if (!mayLeavePage()) {
-        history.pushState({}, '', current.current);
-        return;
-      }
-      commitLeavingPage();
-      current.current = location.pathname;
-      set(location.pathname);
-    };
-    addEventListener('popstate', f);
-    return () => removeEventListener('popstate', f);
-  }, []);
-  return p;
-}
-
-function go(path: string) {
-  if (path === location.pathname) return;
-  if (!mayLeavePage()) return;
-  commitLeavingPage();
-  history.pushState({}, '', path);
-  dispatchEvent(new PopStateEvent('popstate'));
-  window.scrollTo(0, 0);
-}
-
-function Link({to, children, className = ''}: {to: string; children: React.ReactNode; className?: string}) {
-  const currentPath = React.useContext(PathContext);
-  const active =
-    currentPath === to ||
-    (to === '/app/reports' && currentPath.startsWith(to + '/')) ||
-    (to === '/app/tasks' && currentPath.startsWith(to + '/')) ||
-    (to === '/console/review' && currentPath.startsWith('/console/cases/'));
-  return (
-    <a
-      href={to}
-      className={className}
-      aria-current={active ? 'page' : undefined}
-      onClick={(e) => {
-        if (e.button === 0 && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey) {
-          e.preventDefault();
-          go(to);
-        }
-      }}
-    >
-      {children}
-    </a>
-  );
-}
 
 function Tag({value, label}: {value: string; label?: string}) {
   return (
@@ -1681,6 +1629,115 @@ function Empty({title, text: detail}: {title: string; text: string}) {
   );
 }
 
+function BlockedClosureRecovery({
+  user,
+  op,
+  disabled,
+  onSync,
+  onStatus,
+  onError,
+}: {
+  user: User;
+  op: any;
+  disabled: boolean;
+  onSync: () => Promise<void>;
+  onStatus: (message: string) => void;
+  onError: (message: string) => void;
+}) {
+  const [note, setNote] = useState(op.closure?.note || '');
+  const [exception, setException] = useState(op.closure?.exception_reason || '');
+  const [busy, setBusy] = useState(false);
+  const isAction = op.payload?.action_type !== undefined;
+
+  useEffect(() => {
+    setNote(op.closure?.note || '');
+    setException(op.closure?.exception_reason || '');
+  }, [op.id, op.closure?.note, op.closure?.exception_reason]);
+
+  return (
+    <div className="closure-recovery">
+      {op.closure && (
+        <details open={op.last_status === 422}>
+          <summary>Revise review request details</summary>
+          <label>
+            Review request note
+            <textarea
+              value={note}
+              maxLength={2000}
+              disabled={busy || disabled}
+              onChange={(e) => setNote(e.target.value)}
+            />
+          </label>
+          {(isAction || Boolean(op.closure?.exception_reason) || op.last_status === 422) && (
+            <label>
+              Exception reason (if required)
+              <textarea
+                value={exception}
+                maxLength={2000}
+                disabled={busy || disabled}
+                onChange={(e) => setException(e.target.value)}
+              />
+            </label>
+          )}
+        </details>
+      )}
+      <div className="form-actions">
+        {op.closure && (
+          <button
+            type="button"
+            className="button primary"
+            disabled={busy || disabled || !note.trim()}
+            onClick={async () => {
+              setBusy(true);
+              onError('');
+              onStatus('');
+              try {
+                const res = await reconcileClosureRequest(user.id, op.id, {
+                  note: note.trim(),
+                  exception_reason: exception.trim() ? exception.trim() : null,
+                });
+                if (res.status === 'retired') {
+                  onStatus(
+                    `Case already moved to ${text(res.case_status)}; retired the pending review request while keeping your recorded result.`,
+                  );
+                } else {
+                  await onSync();
+                }
+              } catch (err) {
+                onError((err as Error).message);
+              } finally {
+                setBusy(false);
+              }
+            }}
+          >
+            {busy ? 'Refreshing…' : 'Refresh case & retry review request'}
+          </button>
+        )}
+        <button
+          type="button"
+          className="button secondary"
+          disabled={busy || disabled}
+          onClick={async () => {
+            setBusy(true);
+            onError('');
+            onStatus('');
+            try {
+              await discardBlockedClosure(user.id, op.id);
+              onStatus('Pending review request dismissed. Your recorded task result remains on the server.');
+            } catch (err) {
+              onError((err as Error).message);
+            } finally {
+              setBusy(false);
+            }
+          }}
+        >
+          Dismiss pending review request
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function Sync({
   user,
   tick,
@@ -1697,6 +1754,7 @@ function Sync({
   const [busy, setBusy] = useState(false);
   const [prepareBusy, setPrepareBusy] = useState(false);
   const [error, setError] = useState('');
+  const [status, setStatus] = useState('');
   const [photoBusy, setPhotoBusy] = useState(false);
 
   useEffect(() => {
@@ -1716,6 +1774,7 @@ function Sync({
     <div className="field-content">
       <Heading title={t('sync.title')} sub="Local work is retained until its server acknowledgment." />
       {error && <Notice error>{error}</Notice>}
+      {status && <Notice>{status}</Notice>}
       <div className="panel sync-summary">
         <div>
           <strong>{items.length} pending operations</strong>
@@ -1789,6 +1848,16 @@ function Sync({
             <p>Automatic sending is paused. Sign in as the original author, then use Sync now.</p>
           )}
           {op.result && <p>Result received. Its separate review request may still be pending.</p>}
+          {op.kind === 'result' && op.result && op.state === 'blocked' && (
+            <BlockedClosureRecovery
+              user={user}
+              op={op}
+              disabled={busy || photoBusy}
+              onSync={onSync}
+              onStatus={setStatus}
+              onError={setError}
+            />
+          )}
           <div className="form-actions">
             <Link
               to={op.kind === 'report' ? '/app/reports/' + op.aggregate : '/app/tasks/' + op.task_id}
@@ -2545,12 +2614,16 @@ function Queue({user, onSiteChange}: {user: User; onSiteChange?: (name: string) 
 function RemoteImage({id}: {id: string}) {
   const [url, setUrl] = useState('');
   const [original, setOriginal] = useState('');
+  const [originalBusy, setOriginalBusy] = useState(false);
   const [error, setError] = useState('');
   const activeId=useRef(id);
+  const originalAbortRef=useRef<AbortController|null>(null);
 
   useEffect(() => {
     let active=true;activeId.current=id;
-    setUrl('');setOriginal('');setError('');
+    originalAbortRef.current?.abort();
+    originalAbortRef.current=null;
+    setUrl('');setOriginal('');setOriginalBusy(false);setError('');
     api('/media/' + id + '/download')
       .then((r) => {
         if (!active) return;
@@ -2561,7 +2634,11 @@ function RemoteImage({id}: {id: string}) {
         setUrl(r.data.url);
       })
       .catch((e) => {if(active)setError(e.message)});
-    return ()=>{active=false;activeId.current=''};
+    return ()=>{
+      active=false;activeId.current='';
+      originalAbortRef.current?.abort();
+      originalAbortRef.current=null;
+    };
   }, [id]);
   useEffect(()=>()=>{if(original.startsWith('blob:'))URL.revokeObjectURL(original)},[original]);
 
@@ -2581,13 +2658,27 @@ function RemoteImage({id}: {id: string}) {
             <button
               type="button"
               className="button"
-              onClick={() =>
-                originalPhotoURL(id)
-                  .then((value) => {if(activeId.current===id)setOriginal(value);else if(value.startsWith('blob:'))URL.revokeObjectURL(value)})
-                  .catch((e) => {if(activeId.current===id)setError(e.message)})
-              }
+              disabled={originalBusy}
+              onClick={() => {
+                originalAbortRef.current?.abort();
+                const controller=new AbortController();
+                originalAbortRef.current=controller;
+                setOriginalBusy(true);
+                setError('');
+                originalPhotoURL(id, controller.signal)
+                  .then((value) => {
+                    if(activeId.current===id && !controller.signal.aborted)setOriginal(value);
+                    else if(value.startsWith('blob:'))URL.revokeObjectURL(value);
+                  })
+                  .catch((e) => {
+                    if(activeId.current===id && !controller.signal.aborted)setError(e.message);
+                  })
+                  .finally(() => {
+                    if(originalAbortRef.current===controller)setOriginalBusy(false);
+                  });
+              }}
             >
-              Get original photo
+              {originalBusy ? 'Loading original photo…' : 'Get original photo'}
             </button>
           )}
         </>

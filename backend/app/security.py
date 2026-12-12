@@ -1,5 +1,5 @@
 import hashlib,hmac,json,os,secrets,time,uuid
-from datetime import datetime,timezone
+from datetime import date,datetime,timedelta,timezone
 from fastapi import HTTPException,Request
 from fastapi.encoders import jsonable_encoder
 from psycopg.types.json import Jsonb
@@ -15,6 +15,10 @@ def check_origin(request:Request):
 def fail(code,detail):raise HTTPException(code,detail)
 def ident():return str(uuid.uuid4())
 def safe(x):return jsonable_encoder(x)
+def utc_day_bounds(received_from:date|None,received_to:date|None)->tuple[datetime|None,datetime|None]:
+    start=datetime(received_from.year,received_from.month,received_from.day,tzinfo=timezone.utc) if received_from else None
+    end=datetime(received_to.year,received_to.month,received_to.day,tzinfo=timezone.utc)+timedelta(days=1) if received_to else None
+    return start,end
 def digest(x):return hashlib.sha256(json.dumps(safe(x),sort_keys=True,separators=(',',':')).encode()).hexdigest()
 def actor(request:Request):
     identity=None
