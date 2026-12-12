@@ -254,3 +254,11 @@ export async function reconcileTaskIntent(owner:string,id:string){
  });emit();return saved.task_id;
  });
 }
+export type CachedAudio={id:string;owner:string;lang:string;kind:string;resource_id:string;blob:Blob;mime:string;engine:string;created_at:string};
+export async function getCachedAudio(id:string,owner:string):Promise<CachedAudio|null>{
+ const entry=await readMeta('audio:'+id) as CachedAudio|undefined;
+ return entry&&entry.owner===owner?entry:null;
+}
+export async function putCachedAudio(entry:CachedAudio):Promise<void>{
+ await putMeta('audio:'+entry.id,entry);
+}
