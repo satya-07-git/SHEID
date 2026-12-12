@@ -1,0 +1,14 @@
+[tool.ruff]
+target-version = "py312"
+line-length = 120
+src = ["backend", "scripts", "api"]
+
+[tool.ruff.lint]
+select = ["E", "F", "B", "S"]
+ignore = ["E501", "E701", "E702", "S101"]
+
+[tool.mypy]
+python_version = "3.12"
+ignore_missing_imports = true
+check_untyped_defs = true
+files = ["backend/app", "api"]

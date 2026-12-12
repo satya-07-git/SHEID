@@ -1,0 +1,17 @@
+language: "en-US"
+reviews:
+  profile: "assertive"
+  request_changes_workflow: false
+  high_level_summary: true
+  auto_review:
+    enabled: true
+    drafts: false
+  path_instructions:
+    - path: "migrations/**"
+      instructions: "Verify schema qualification, idempotency, foreign-key tenant/site scoping, and parity with supabase/migrations/."
+    - path: "supabase/**"
+      instructions: "Check RLS policies for tenant isolation, avoid permissive USING(true) on PII/operational tables, and verify Supabase Auth posture."
+    - path: "backend/app/**"
+      instructions: "Verify actor() authorization, CSRF/origin checks, parameterized SQL, bounded outbound HTTP/storage reads, and MFA AAL2 enforcement."
+    - path: "frontend/tests/**"
+      instructions: "Ensure Playwright tests avoid fixed sleeps where web-first assertions work, and preserve offline/a11y coverage."
