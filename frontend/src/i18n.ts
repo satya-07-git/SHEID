@@ -53,6 +53,12 @@ export const english={
  'sync.title':'Sync centre',
  'tasks.title':'My tasks',
 } as const;
+export type VoiceLang='en'|'hi'|'or';
+export const VOICE_LANGS:{code:VoiceLang;label:string;bcp47:string}[]=[
+ {code:'en',label:'English',bcp47:'en-IN'},
+ {code:'hi',label:'Hindi',bcp47:'hi-IN'},
+ {code:'or',label:'Odia',bcp47:'or-IN'},
+];
 export type MessageKey=keyof typeof english;
 export function t(key:MessageKey):string{return english[key]||'Text unavailable. Use the tested English interface.'}
 export function persistDefaultLanguage():void{
