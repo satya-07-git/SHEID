@@ -15,7 +15,7 @@ from pydantic import Field, field_validator
 
 from .db import one, rows, transaction
 from .models import Explain
-from .security import actor, authorized_transaction, command, command_replay, fail, ident, permits, require_capability, safe
+from .security import actor, authorized_transaction, command, command_replay, digest, fail, ident, permits, require_capability, safe
 
 router = APIRouter(prefix='/api/v1')
 
@@ -146,7 +146,7 @@ class SensitivePlaceCreate(Explain):
     longitude: float = Field(ge=-180, le=180)
     latitude: float = Field(ge=-90, le=90)
     source: str = Field(min_length=1, max_length=500)
-    verified: bool = False
+    verified: Literal[False] = False
 
     @field_validator('name', 'source')
     @classmethod
@@ -278,6 +278,23 @@ def _require_geofence_admin(c, u, site_id, lock_mode: str = 'exclusive'):
         fail(403, 'Site administration access was revoked. Refresh your session.')
 
 
+def _require_geofence_approver(c, u, site_id, lock_mode: str = 'exclusive'):
+    if not (permits(u, site_id, 'settings.approve') or permits(u, site_id, 'case.review')):
+        fail(403, 'A site configuration owner or reviewer is required to approve or verify geofence data.')
+    lock_fn = 'pg_advisory_xact_lock' if lock_mode == 'exclusive' else 'pg_advisory_xact_lock_shared'
+    c.execute(f'SELECT {lock_fn}(hashtextextended(%s,0))', ('geofence:' + str(site_id),))
+    found = one(
+        c,
+        "SELECT 1 FROM sites s WHERE s.id=%s AND s.active AND ("
+        "EXISTS(SELECT 1 FROM site_config_owners o JOIN memberships m ON m.site_id=o.site_id AND m.user_id=o.user_id AND m.active WHERE o.site_id=s.id AND o.user_id=%s AND o.active) "
+        "OR EXISTS(SELECT 1 FROM memberships m WHERE m.site_id=s.id AND m.user_id=%s AND m.role='reviewer' AND m.active)"
+        ")",
+        (site_id, u['id'], u['id']),
+    )
+    if not found:
+        fail(403, 'Geofence approval access was revoked. Refresh your session.')
+
+
 @router.get('/sites/{site_id}/geofence')
 def get_geofence(site_id: uuid.UUID, request: Request, u=Depends(actor)):
     if not any(permits(u, site_id, cap) for cap in ('field.sync', 'case.review', 'settings.read')):
@@ -288,35 +305,120 @@ def get_geofence(site_id: uuid.UUID, request: Request, u=Depends(actor)):
     return {'data': safe({**summary, 'sensitive_places': places}), 'request_id': request.state.request_id}
 
 
+def _apply_boundary_update(c, u, site_id, boundary_geojson, buffer_m: int, boundary_source: str, request_id: str):
+    if boundary_geojson is None:
+        c.execute(
+            'UPDATE sites SET boundary=NULL, buffer_m=%s, boundary_source=%s, boundary_updated_at=clock_timestamp() WHERE id=%s',
+            (buffer_m, boundary_source, site_id),
+        )
+    else:
+        raw = json.dumps(boundary_geojson)
+        valid = one(c, 'SELECT ST_IsValid(ST_SetSRID(ST_GeomFromGeoJSON(%s), 4326)) AS ok', (raw,))
+        if not valid or not valid['ok']:
+            fail(422, 'Boundary geometry is invalid or self-intersecting.')
+        c.execute(
+            'UPDATE sites SET boundary=ST_Multi(ST_SetSRID(ST_GeomFromGeoJSON(%s), 4326))::geography, '
+            'buffer_m=%s, boundary_source=%s, boundary_updated_at=clock_timestamp() WHERE id=%s',
+            (raw, buffer_m, boundary_source, site_id),
+        )
+    c.execute(
+        'INSERT INTO audit_events(id,tenant_id,actor_id,action,resource_id,request_id,created_at) '
+        'VALUES(%s,%s,%s,%s,%s,%s,clock_timestamp())',
+        (ident(), u['tenant_id'], u['id'], 'site_geofence_updated', site_id, request_id),
+    )
+    return site_geofence_summary(c, site_id)
+
+
 @router.put('/sites/{site_id}/geofence/boundary')
 def update_boundary(site_id: uuid.UUID, body: SiteBoundaryUpdate, request: Request, u=Depends(actor)):
+    fail(403, 'Boundary changes require a proposal and second-person approval.')
+
+
+@router.post('/sites/{site_id}/geofence/boundary/proposals', status_code=201)
+def propose_boundary(site_id: uuid.UUID, body: SiteBoundaryUpdate, request: Request, u=Depends(actor)):
     if body.boundary_geojson is not None and not body.boundary_source.strip():
         fail(422, 'Provide source provenance when saving a site boundary.')
     with authorized_transaction(u) as c:
         _require_geofence_admin(c, u, site_id)
 
         def perform():
-            if body.boundary_geojson is None:
-                c.execute(
-                    'UPDATE sites SET boundary=NULL, buffer_m=%s, boundary_source=%s, boundary_updated_at=clock_timestamp() WHERE id=%s',
-                    (body.buffer_m, body.boundary_source.strip(), site_id),
-                )
-            else:
+            if body.boundary_geojson is not None:
                 raw = json.dumps(body.boundary_geojson)
                 valid = one(c, 'SELECT ST_IsValid(ST_SetSRID(ST_GeomFromGeoJSON(%s), 4326)) AS ok', (raw,))
                 if not valid or not valid['ok']:
                     fail(422, 'Boundary geometry is invalid or self-intersecting.')
-                c.execute(
-                    'UPDATE sites SET boundary=ST_Multi(ST_SetSRID(ST_GeomFromGeoJSON(%s), 4326))::geography, '
-                    'buffer_m=%s, boundary_source=%s, boundary_updated_at=clock_timestamp() WHERE id=%s',
-                    (raw, body.buffer_m, body.boundary_source.strip(), site_id),
-                )
+            proposal_id = ident()
+            proposal_data = {
+                'proposal_id': proposal_id,
+                'site_id': str(site_id),
+                'proposer_id': str(u['id']),
+                'boundary_geojson': body.boundary_geojson,
+                'buffer_m': body.buffer_m,
+                'boundary_source': body.boundary_source.strip(),
+                'status': 'awaiting_approval',
+            }
+            c.execute(
+                'INSERT INTO sync_operations(tenant_id,actor_id,route,operation_id,payload_hash,response) '
+                'VALUES(%s,%s,%s,%s,%s,%s)',
+                (
+                    u['tenant_id'],
+                    u['id'],
+                    f'/api/v1/sites/{site_id}/geofence/boundary/proposals/record',
+                    proposal_id,
+                    digest(proposal_data),
+                    json.dumps(safe(proposal_data)),
+                ),
+            )
             c.execute(
                 'INSERT INTO audit_events(id,tenant_id,actor_id,action,resource_id,request_id,created_at) '
                 'VALUES(%s,%s,%s,%s,%s,%s,clock_timestamp())',
-                (ident(), u['tenant_id'], u['id'], 'site_geofence_updated', site_id, request.state.request_id),
+                (ident(), u['tenant_id'], u['id'], 'site_geofence_proposed', site_id, request.state.request_id),
             )
-            return site_geofence_summary(c, site_id)
+            return proposal_data
+
+        result = command(c, u, request, body.model_dump(mode='json'), perform)
+    return {'data': safe(result), 'request_id': request.state.request_id}
+
+
+@router.post('/sites/{site_id}/geofence/boundary/proposals/{proposal_id}/approve')
+def approve_boundary(site_id: uuid.UUID, proposal_id: uuid.UUID, body: Explain, request: Request, u=Depends(actor)):
+    with authorized_transaction(u) as c:
+        _require_geofence_approver(c, u, site_id)
+
+        def perform():
+            row = one(
+                c,
+                'SELECT actor_id, response FROM sync_operations '
+                'WHERE tenant_id=%s AND route=%s AND operation_id=%s FOR UPDATE',
+                (u['tenant_id'], f'/api/v1/sites/{site_id}/geofence/boundary/proposals/record', str(proposal_id)),
+            )
+            if not row:
+                fail(404, 'Geofence boundary proposal is not available.')
+            if str(row['actor_id']) == str(u['id']):
+                fail(403, 'A different authorized actor must approve this boundary change.')
+            proposal = row['response'] or {}
+            if proposal.get('status') != 'awaiting_approval':
+                fail(409, 'This boundary proposal has already been applied.')
+            summary = _apply_boundary_update(
+                c,
+                u,
+                site_id,
+                proposal.get('boundary_geojson'),
+                int(proposal.get('buffer_m', 500)),
+                str(proposal.get('boundary_source', '')),
+                request.state.request_id,
+            )
+            updated_proposal = {**proposal, 'status': 'approved', 'approver_id': str(u['id'])}
+            c.execute(
+                'UPDATE sync_operations SET response=%s WHERE tenant_id=%s AND route=%s AND operation_id=%s',
+                (
+                    json.dumps(safe(updated_proposal)),
+                    u['tenant_id'],
+                    f'/api/v1/sites/{site_id}/geofence/boundary/proposals/record',
+                    str(proposal_id),
+                ),
+            )
+            return {**summary, 'proposal_id': str(proposal_id), 'status': 'approved'}
 
         result = command(c, u, request, body.model_dump(mode='json'), perform)
     return {'data': safe(result), 'request_id': request.state.request_id}
@@ -331,8 +433,7 @@ def add_sensitive_place(site_id: uuid.UUID, body: SensitivePlaceCreate, request:
             pid = ident()
             c.execute(
                 'INSERT INTO sensitive_places(id,tenant_id,site_id,name,kind,location,source,verified,verified_at,actor_id,created_at) '
-                'VALUES(%s,%s,%s,%s,%s,ST_SetSRID(ST_MakePoint(%s,%s),4326)::geography,%s,%s,'
-                'CASE WHEN %s THEN clock_timestamp() ELSE NULL END,%s,clock_timestamp())',
+                'VALUES(%s,%s,%s,%s,%s,ST_SetSRID(ST_MakePoint(%s,%s),4326)::geography,%s,false,NULL,%s,clock_timestamp())',
                 (
                     pid,
                     u['tenant_id'],
@@ -342,8 +443,6 @@ def add_sensitive_place(site_id: uuid.UUID, body: SensitivePlaceCreate, request:
                     body.longitude,
                     body.latitude,
                     body.source,
-                    body.verified,
-                    body.verified,
                     u['id'],
                 ),
             )
@@ -369,17 +468,61 @@ def add_sensitive_place(site_id: uuid.UUID, body: SensitivePlaceCreate, request:
     return {'data': safe(result), 'request_id': request.state.request_id}
 
 
+@router.post('/sites/{site_id}/sensitive-places/{place_id}/verify')
+def verify_sensitive_place(site_id: uuid.UUID, place_id: uuid.UUID, body: Explain, request: Request, u=Depends(actor)):
+    with authorized_transaction(u) as c:
+        _require_geofence_approver(c, u, site_id)
+
+        def perform():
+            place = one(
+                c,
+                'SELECT id, actor_id, verified FROM sensitive_places WHERE id=%s AND site_id=%s FOR UPDATE',
+                (place_id, site_id),
+            )
+            if not place:
+                fail(404, 'Sensitive place is not available at this site.')
+            if str(place['actor_id']) == str(u['id']):
+                fail(403, 'A different authorized actor must verify this sensitive place.')
+            c.execute(
+                'UPDATE sensitive_places SET verified=true, verified_at=clock_timestamp() WHERE id=%s AND site_id=%s',
+                (place_id, site_id),
+            )
+            c.execute(
+                'INSERT INTO audit_events(id,tenant_id,actor_id,action,resource_id,request_id,created_at) '
+                'VALUES(%s,%s,%s,%s,%s,%s,clock_timestamp())',
+                (ident(), u['tenant_id'], u['id'], 'sensitive_place_verified', place_id, request.state.request_id),
+            )
+            c.execute(
+                'INSERT INTO audit_events(id,tenant_id,actor_id,action,resource_id,request_id,created_at) '
+                'VALUES(%s,%s,%s,%s,%s,%s,clock_timestamp())',
+                (ident(), u['tenant_id'], u['id'], 'site_sensitive_places_changed', site_id, request.state.request_id),
+            )
+            return one(
+                c,
+                'SELECT id, name, kind, ST_X(location::geometry)::float AS longitude, '
+                'ST_Y(location::geometry)::float AS latitude, source, verified, verified_at, created_at '
+                'FROM sensitive_places WHERE id=%s',
+                (place_id,),
+            )
+
+        result = command(c, u, request, body.model_dump(mode='json'), perform)
+    return {'data': safe(result), 'request_id': request.state.request_id}
+
+
 @router.delete('/sites/{site_id}/sensitive-places/{place_id}')
 def delete_sensitive_place(site_id: uuid.UUID, place_id: uuid.UUID, request: Request, u=Depends(actor)):
     with authorized_transaction(u) as c:
         _require_geofence_admin(c, u, site_id)
-        deleted = one(
+        place = one(
             c,
-            'DELETE FROM sensitive_places WHERE id=%s AND site_id=%s RETURNING id',
+            'SELECT id, actor_id, verified FROM sensitive_places WHERE id=%s AND site_id=%s FOR UPDATE',
             (place_id, site_id),
         )
-        if not deleted:
+        if not place:
             fail(404, 'Sensitive place is not available at this site.')
+        if place['verified'] and not permits(u, site_id, 'settings.approve'):
+            fail(403, 'Removing a verified sensitive place requires a site configuration owner.')
+        c.execute('DELETE FROM sensitive_places WHERE id=%s AND site_id=%s', (place_id, site_id))
         c.execute(
             'INSERT INTO audit_events(id,tenant_id,actor_id,action,resource_id,request_id,created_at) '
             'VALUES(%s,%s,%s,%s,%s,%s,clock_timestamp())',
