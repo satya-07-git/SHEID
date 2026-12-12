@@ -7,6 +7,7 @@ from .db import transaction,one,rows
 from . import supabase_auth
 from .permissions import roles, OPERATIONAL_ROLES, assigned_task, permits
 KEY=os.environ['MEDIA_SIGNING_KEY'].encode()
+PREVIOUS_KEY=os.environ.get('MEDIA_SIGNING_KEY_PREVIOUS','').encode() or None
 LOCAL=os.environ.get('SHIELD_LOCAL_DEMO')=='1'
 ORIGINS={o.strip().rstrip('/') for o in os.environ.get('ALLOWED_ORIGINS','http://127.0.0.1:4180,http://localhost:4180,http://127.0.0.1:5173,http://localhost:5173,http://testserver').split(',') if o.strip()}
 def check_origin(request:Request):
@@ -130,7 +131,7 @@ def command(c,u,request,body,perform):
     c.execute('INSERT INTO sync_operations(tenant_id,actor_id,route,operation_id,payload_hash,response) VALUES(%s,%s,%s,%s,%s,%s)',(u['tenant_id'],u['id'],route,key,hash_,Jsonb(result)))
     return result
 
-def signature(media_id,actor_id,expiry,kind):return hmac.new(KEY,f'{media_id}:{actor_id}:{expiry}:{kind}'.encode(),hashlib.sha256).hexdigest()
+def signature(media_id,actor_id,expiry,kind,key=KEY):return hmac.new(key,f'{media_id}:{actor_id}:{expiry}:{kind}'.encode(),hashlib.sha256).hexdigest()
 def signed_url(m,u,kind):
     expiry=int(time.time())+300
     return f'/api/v1/media/{m["id"]}/bytes?expires={expiry}&kind={kind}&signature={signature(m["id"],u["id"],expiry,kind)}'
@@ -138,4 +139,5 @@ def verify_url(request,m,u,kind):
     try:expiry=int(request.query_params['expires'])
     except (KeyError,ValueError):fail(403,'A fresh upload/download instruction is required.')
     sig=request.query_params.get('signature','')
-    if expiry<int(time.time()) or expiry>int(time.time())+360 or not hmac.compare_digest(sig,signature(m['id'],u['id'],expiry,kind)):fail(403,'The private file link has expired or is invalid.')
+    valid_sig=hmac.compare_digest(sig,signature(m['id'],u['id'],expiry,kind,KEY)) or (PREVIOUS_KEY is not None and hmac.compare_digest(sig,signature(m['id'],u['id'],expiry,kind,PREVIOUS_KEY)))
+    if expiry<int(time.time()) or expiry>int(time.time())+360 or not valid_sig:fail(403,'The private file link has expired or is invalid.')

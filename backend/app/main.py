@@ -38,7 +38,7 @@ async def security(request,call_next):
     if getattr(request.state,'supabase_token',None) and response.status_code<400 and request.url.path!='/api/v1/session/logout':
         response.set_cookie('shield_supabase_session',request.state.supabase_token,httponly=True,secure=not LOCAL,samesite='strict',max_age=max(0,request.state.supabase_expires-int(time.time())),path='/')
     if request.url.path not in ['/docs','/redoc']:
-        response.headers['Content-Security-Policy']=f"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob: data: https://tile.openstreetmap.org https://*.tile.openstreetmap.org; connect-src 'self' {supabase_auth.SUPABASE_URL if supabase_auth.AUTH_MODE=='supabase' else ''}; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+        response.headers['Content-Security-Policy']=f"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob: data: https://tile.openstreetmap.org https://*.tile.openstreetmap.org; connect-src 'self' {supabase_auth.SUPABASE_URL if supabase_auth.AUTH_MODE=='supabase' else ''}; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; report-uri /api/v1/security/csp-report"
     print(json.dumps({'request_id':request.state.request_id,'method':request.method,'path':request.url.path,'status':response.status_code}),flush=True)
     return response
 @app.exception_handler(HTTPException)
@@ -52,6 +52,25 @@ from .extensions import router as extensions_router,feature_flags
 app.include_router(extensions_router)
 @app.get('/api/v1/health/live')
 def live():return {'status':'alive'}
+@app.post('/api/v1/security/csp-report',status_code=204)
+async def csp_report(request:Request):
+    raw=await request.body()
+    if len(raw)>16384:fail(413,'Report too large.')
+    try:body=json.loads(raw.decode('utf-8')) if raw else {}
+    except (UnicodeDecodeError,json.JSONDecodeError):body={}
+    report=body.get('csp-report',body) if isinstance(body,dict) else {}
+    if isinstance(report,dict):
+        print(json.dumps({'event':'csp_violation','request_id':request.state.request_id,'blocked_uri':str(report.get('blocked-uri',''))[:200],'violated_directive':str(report.get('violated-directive',''))[:100],'document_uri':str(report.get('document-uri','')).split('?',1)[0].split('#',1)[0][:200]}),flush=True)
+    return Response(status_code=204)
+@app.post('/api/v1/telemetry/client-error',status_code=204)
+async def client_error(request:Request):
+    raw=await request.body()
+    if len(raw)>8192:fail(413,'Report too large.')
+    try:body=json.loads(raw.decode('utf-8')) if raw else {}
+    except (UnicodeDecodeError,json.JSONDecodeError):body={}
+    if isinstance(body,dict):
+        print(json.dumps({'event':'client_error','request_id':request.state.request_id,'kind':str(body.get('kind','error'))[:40],'message':str(body.get('message',''))[:200],'route':str(body.get('route','')).split('?',1)[0].split('#',1)[0][:120]}),flush=True)
+    return Response(status_code=204)
 @app.get('/api/v1/health/ready')
 def ready():
     with transaction() as c:one(c,'SELECT 1')

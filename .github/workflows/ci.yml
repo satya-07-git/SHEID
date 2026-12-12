@@ -21,7 +21,7 @@ jobs:
         env:
           DATABASE_URL: postgresql://u:p@127.0.0.1:59999/db
           MEDIA_SIGNING_KEY: ci-unit-signing-key
-        run: pytest backend/tests/test_routing.py -v
+        run: pytest backend/tests/test_routing.py backend/tests/test_permissions_unit.py backend/tests/test_telemetry_and_signing.py -v
 
   frontend-build:
     runs-on: ubuntu-latest
@@ -32,8 +32,9 @@ jobs:
           node-version: '24'
           cache: npm
           cache-dependency-path: frontend/package-lock.json
-      - name: Install and build frontend
+      - name: Install, audit, and build frontend
         run: |
           npm --prefix frontend ci
+          npm --prefix frontend audit --audit-level=high
           npm --prefix frontend run build
           python3 scripts/build_sw.py
