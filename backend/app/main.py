@@ -32,8 +32,8 @@ def envelope(x,request=None):return {'data':safe(x),'request_id':request.state.r
 async def security(request,call_next):
     request.state.request_id=ident()
     response=await call_next(request)
-    response.headers.update({'X-Request-ID':request.state.request_id,'X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY','Permissions-Policy':'camera=(self), geolocation=(self), microphone=(self)'})
-    if PRODUCTION:response.headers['Strict-Transport-Security']='max-age=31536000'
+    response.headers.update({'X-Request-ID':request.state.request_id,'X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY','Cross-Origin-Opener-Policy':'same-origin','Permissions-Policy':'camera=(self), geolocation=(self), microphone=(self)'})
+    if PRODUCTION:response.headers['Strict-Transport-Security']='max-age=31536000; includeSubDomains; preload'
     if request.url.path.startswith('/api/'):response.headers['Cache-Control']='no-store'
     if getattr(request.state,'supabase_token',None) and response.status_code<400 and request.url.path!='/api/v1/session/logout':
         response.set_cookie('shield_supabase_session',request.state.supabase_token,httponly=True,secure=not LOCAL,samesite='strict',max_age=max(0,request.state.supabase_expires-int(time.time())),path='/')

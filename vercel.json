@@ -22,7 +22,8 @@
     {"key":"X-Content-Type-Options","value":"nosniff"},
     {"key":"X-Frame-Options","value":"DENY"},
     {"key":"Referrer-Policy","value":"no-referrer"},
-    {"key":"Strict-Transport-Security","value":"max-age=31536000"},
+    {"key":"Strict-Transport-Security","value":"max-age=31536000; includeSubDomains; preload"},
+    {"key":"Cross-Origin-Opener-Policy","value":"same-origin"},
     {"key":"Permissions-Policy","value":"camera=(self), geolocation=(self), microphone=(self)"},
     {"key":"Content-Security-Policy","value":"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob: data: https://tile.openstreetmap.org https://*.tile.openstreetmap.org; connect-src 'self' https://kvfqyzvwvunmtptvsatb.supabase.co; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"}
   ]},{"source":"/auth/:path*","headers":[{"key":"Cache-Control","value":"no-store"}]}]
